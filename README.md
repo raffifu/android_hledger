@@ -71,8 +71,8 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the same tests, builds the arm6
 until the Nix files change), runs the tests again with that arm64 binary under qemu, and builds the
 debug APK. Each run's APK is under the run's Artifacts as `app-debug-apk`.
 
-`checks/uicheck` compiles the Compose screens against Compose for desktop, for places where Google's
-Maven repository can't be reached.
+`checks/uicheck` compiles the Compose screens against Compose for desktop (and `./gradlew :core:test`
+there runs the core tests), for places where Google's Maven repository can't be reached.
 
 ## Layout
 
