@@ -83,9 +83,9 @@
           bin="''${HLEDGER_ANDROID_BINARY:-${hledgerAndroid}/libhledger.so}"
           sha="$(sha256sum "$bin" | cut -d' ' -f1)"
           cd "$root/android"
-          ./gradlew assembleRelease -Phledger.binary="$bin" -Phledger.sha256="$sha" "$@"
+          ./gradlew assembleDebug -Phledger.binary="$bin" -Phledger.sha256="$sha" "$@"
           echo
-          echo "APK: $root/android/app/build/outputs/apk/release/app-release.apk"
+          echo "APK: $root/android/app/build/outputs/apk/debug/app-debug.apk"
         '';
       };
 

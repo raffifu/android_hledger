@@ -68,8 +68,9 @@ nix run .#apk
 ```
 
 This builds hledger 2.0 for arm64 (statically linked against musl, so it needs nothing from Android),
-puts it in the APK as `lib/arm64-v8a/libhledger.so`, and builds the release APK (much faster than a debug build, signed with your debug key) at
-`android/app/build/outputs/apk/release/app-release.apk`. The first run cross-compiles GHC, which takes
+puts it in the APK as `lib/arm64-v8a/libhledger.so`, and builds the debug APK at
+`android/app/build/outputs/apk/debug/app-debug.apk`. For daily use, install CI's release APK: a debug build
+is much slower. The first run cross-compiles GHC, which takes
 an hour or two; after that it's cached.
 
 If you already have an arm64 hledger, skip that: `HLEDGER_ANDROID_BINARY=/path/to/hledger nix run .#apk`.
