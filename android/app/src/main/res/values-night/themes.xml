@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Ledger" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ledger_bg</item>
+    </style>
+    <color name="ledger_bg">#101219</color>
+</resources>

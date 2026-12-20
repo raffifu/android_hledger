@@ -1,0 +1,8 @@
+result
+result-*
+.gradle/
+build/
+.kotlin/
+local.properties
+*.apk
+prebuilt/

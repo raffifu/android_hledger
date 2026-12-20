@@ -1,0 +1,88 @@
+# Ledger: hledger on your phone
+
+An Android app that runs the real **hledger 2.0** on the phone, on your own journal, offline.
+It shows your accounts, lets you search transactions with hledger's query language, and adds new
+entries that hledger checks in strict mode before anything is written.
+
+The app never adds up or converts amounts itself: every figure on screen is hledger's.
+
+## What's in it
+
+- **Accounts**: net worth (`hledger bs`), the balance sheet tree (`hledger bse --tree`) and this
+  month's revenue and expenses (`hledger is`), with This month, This year, All time and custom periods.
+  Tap an account for its register (`hledger aregister`) with the running balance.
+- **Transactions**: newest first, grouped by day. The search box takes a raw hledger query
+  (`desc:grab date:thismonth`), and the filter sheet writes the same terms for you. Queries that
+  hledger can't read show hledger's message and keep the last good results. Saved searches as chips.
+- **Detail**: postings, tags, the entry's own lines from the journal file, copy, and "more like this".
+- **Add**: Spending, Income or Transfer, the amount, two rows of account chips taken from your journal,
+  an optional description (recent payees fill in the accounts), date chips. More options has status,
+  a note or tags, splitting across several accounts, and the exact journal text that will be written.
+- **Settings**: sync and check status, where new entries go, theme, language (English and
+  Indonesian, also via Android's per-app language setting), default period.
+
+## How saving works
+
+1. The form becomes journal text in your journal's own style (`Rp45.000`).
+2. The app writes a candidate copy of the file next to it and runs `hledger -s check` on it with the
+   rest of your journal. If hledger refuses (unbalanced, failing balance assertion, undeclared account
+   in strict mode), you see hledger's message and nothing is saved.
+3. It reads the new entry back with `hledger print` and checks hledger understood the amounts as typed.
+   Without `commodity Rp1.000,00` in your journal, hledger reads `Rp45.000` as forty-five; the app
+   catches that and tells you instead of saving the wrong number.
+4. Only then does it replace the file. The old version is kept in the app's private storage
+   (last 20 saves), not next to your journal, so Syncthing and git don't pick up backup files.
+5. With git: it commits, pushes, and if the remote moved on, pulls with a union merge and checks again.
+
+While the journal has an error from another edit, adding is paused so a new entry can't hide it.
+
+## Where the journal comes from
+
+- **Git repository** (recommended when you add from several devices). The app clones it over HTTPS
+  with a user name and an access token, stored encrypted with the Android Keystore. Merges keep both
+  sides' new lines in journal files, like git's `merge=union`, and hledger's strict check runs after
+  every merge. Add `*.journal merge=union` to `.gitattributes` so your laptop merges the same way.
+- **Folder on this phone**, for example one Syncthing keeps. hledger runs as its own program, so it
+  needs **All files access** to read the folder and follow `include` lines. If Syncthing leaves a
+  `.sync-conflict-` copy, the app tells you; it never merges those on its own.
+
+## Building
+
+Everything goes through the flake on x86_64 Linux (NixOS):
+
+```
+nix run .#apk
+```
+
+This builds hledger 2.0 for arm64 (statically linked against musl, so it needs nothing from Android),
+puts it in the APK as `lib/arm64-v8a/libhledger.so`, and builds the debug APK at
+`android/app/build/outputs/apk/debug/app-debug.apk`. The first run cross-compiles GHC, which takes
+an hour or two; after that it's cached.
+
+If you already have an arm64 hledger, skip that: `HLEDGER_ANDROID_BINARY=/path/to/hledger nix run .#apk`.
+
+Tests for the core (amounts, hledger's JSON, the query guard, saving, git merges), against real hledger 2.0:
+
+```
+nix run .#test
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the same tests, builds the arm64 hledger (cached
+until the Nix files change), runs the tests again with that arm64 binary under qemu, and builds the
+debug APK. Each run's APK is under the run's Artifacts as `app-debug-apk`.
+
+`checks/uicheck` compiles the Compose screens against Compose for desktop, for places where Google's
+Maven repository can't be reached.
+
+## Layout
+
+- `android/core`: plain Kotlin, no Android: hledger runner and JSON, query guard, journal writer and
+  appender, git sync (JGit), and the screen models. Tested on the JVM.
+- `android/app`: Compose screens (`ui/`, no Android imports) and the Android glue (`android/`).
+- `nix/hledger-2.nix`: overlay that takes hledger 2.0 from Hackage (nixpkgs has 1.52.4).
+
+## Notes
+
+- hledger is GPL-3.0; the APK bundles it, so share the APK only under the GPL's terms.
+- Fonts: Plus Jakarta Sans and JetBrains Mono, both under the SIL Open Font License 1.1.
+- The app targets Android 11 and later, arm64 only.

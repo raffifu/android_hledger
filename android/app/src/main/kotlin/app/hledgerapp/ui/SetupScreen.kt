@@ -1,0 +1,211 @@
+package app.hledgerapp.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.hledgerapp.core.LedgerError
+import app.hledgerapp.core.LocalLedgerEngine
+import app.hledgerapp.core.ProcessHledgerRunner
+import app.hledgerapp.model.JournalSource
+import app.hledgerapp.model.LedgerApp
+import app.hledgerapp.model.UnpushedEntries
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private enum class SourceKind { Git, Folder }
+
+/** First run: choose where the journal comes from, pick the main file, and let hledger check it once. */
+@Composable
+fun SetupScreen(app: LedgerApp, onDone: () -> Unit, onCancel: (() -> Unit)?) {
+    val s = Ledger.strings
+    val c = Ledger.colors
+    val ui = LocalUiPlatform.current
+    val scope = rememberCoroutineScope()
+    var kind by remember { mutableStateOf(SourceKind.Git) }
+    var url by remember { mutableStateOf("") }
+    var branch by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var folder by remember { mutableStateOf<String?>(null) }
+    var allowed by remember { mutableStateOf(ui.hasAllFilesAccess()) }
+    var root by remember { mutableStateOf<File?>(null) }
+    var candidates by remember { mutableStateOf<List<String>>(emptyList()) }
+    var main by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var checkResult by remember { mutableStateOf<String?>(null) }
+    var checkError by remember { mutableStateOf<LedgerError.JournalInvalid?>(null) }
+    // Coming back from Android's settings screen counts as a resume; read the permission again then.
+    val resumes = LocalResumeCount.current
+    LaunchedEffect(resumes) { allowed = ui.hasAllFilesAccess() }
+
+    fun findJournals(r: File) {
+        root = r
+        candidates = app.journalCandidates(r)
+        main = candidates.firstOrNull()
+        checkResult = null; checkError = null
+    }
+
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (onCancel != null) IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, contentDescription = s.close) }
+        Surface(color = c.s2, shape = RoundedCornerShape(14.dp)) {
+            Mono("2026-12-20 Kopi Kenangan\n    expenses:food    Rp45.000\n    assets:gopay", Modifier.padding(14.dp), color = c.fg2, size = 12)
+        }
+        Text(s.setupTitle, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+        Text(s.setupIntro, color = c.fg2)
+
+        listOf(SourceKind.Git to (s.useGit to s.useGitSub), SourceKind.Folder to (s.useFolder to s.useFolderSub)).forEach { (k, t) ->
+            Surface(
+                color = if (kind == k) c.primaryContainer else c.s1, shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().selectable(kind == k, role = Role.RadioButton) { kind = k; root = null; candidates = emptyList(); problem = null },
+            ) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = kind == k, onClick = null)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(t.first, style = MaterialTheme.typography.titleSmall)
+                        Text(t.second, color = c.fg2, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+
+        if (kind == SourceKind.Git) {
+            OutlinedTextField(url, { url = it.trim() }, label = { Text(s.repoUrl) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                placeholder = { Mono("https://github.com/you/ledger.git") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(branch, { branch = it.trim() }, label = { Text(s.branch) }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(user, { user = it.trim() }, label = { Text(s.username) }, singleLine = true, modifier = Modifier.weight(1f))
+            }
+            OutlinedTextField(token, { token = it.trim() }, label = { Text(s.token) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                visualTransformation = PasswordVisualTransformation(), supportingText = { Text(s.tokenHint) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
+            PrimaryButton(if (busy) s.cloning else s.clone, busy = busy, enabled = url.startsWith("https://") || url.startsWith("http://"), onClick = {
+                busy = true; problem = null
+                scope.launch {
+                    try {
+                        app.cloneRepo(url, branch, user, token)
+                        findJournals(app.gitDir)
+                    } catch (e: UnpushedEntries) {
+                        problem = s.cloneBlocked
+                    } catch (e: Exception) {
+                        problem = s.cloneFailed + ": " + (e.message ?: e.javaClass.simpleName)
+                    }
+                    busy = false
+                }
+            })
+        } else {
+            Step(1, s.chooseFolder, folder ?: s.chooseFolderTodo, done = folder != null) {
+                SecondaryButton(s.chooseFolder) { ui.pickFolder { p -> folder = p; if (p != null && allowed) findJournals(File(p)) } }
+            }
+            Step(2, s.allowAccess, if (allowed) s.allowed else s.allowAccessTodo, done = allowed) {
+                if (!allowed) SecondaryButton(s.allowAccess) { ui.requestAllFilesAccess() }
+                else if (folder != null && root == null) SecondaryButton(s.chooseMain) { findJournals(File(folder!!)) }
+            }
+            if (folder != null && !allowed) Text(s.folderNotReadable, color = c.fg2)
+        }
+
+        problem?.let { Notice(it, tone = Tone.Error) }
+
+        if (root != null) {
+            SectionLabel(s.chooseMain)
+            if (candidates.isEmpty()) Text(s.noJournals, color = c.fg2)
+            candidates.forEach { rel ->
+                Row(Modifier.fillMaxWidth().selectable(main == rel, role = Role.RadioButton) { main = rel; checkResult = null; checkError = null }.heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = main == rel, onClick = null)
+                    Spacer(Modifier.width(8.dp))
+                    Mono(rel, color = c.fg)
+                }
+            }
+            if (main != null) {
+                Text(s.checkTodo, color = c.fg2, style = MaterialTheme.typography.bodySmall)
+                PrimaryButton(s.runCheck, busy = busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        val r = root!!
+                        val file = File(r, main!!)
+                        val engine = LocalLedgerEngine(ProcessHledgerRunner(app.platform.hledgerBinary, File(app.platform.filesDir, "hledger").apply { mkdirs() }, { app.platform.zone }), { file })
+                        try {
+                            val h = withContext(Dispatchers.IO) { engine.health() }
+                            checkError = h.error
+                            checkResult = if (h.error == null) s.checkOk(h.version, h.files.size) else null
+                        } catch (e: Exception) {
+                            problem = s.engineMissing + ": " + (e.message ?: "")
+                        }
+                        busy = false
+                    }
+                })
+                checkError?.let { JournalErrorNotice(it, s, onRetry = {}, onCopy = ui::copy) }
+                checkResult?.let { res ->
+                    Notice(res, tone = Tone.Ok)
+                    PrimaryButton(s.openAccounts, modifier = Modifier.fillMaxWidth(), onClick = {
+                        val src = if (kind == SourceKind.Git) JournalSource.GitRepo(url, branch, user) else JournalSource.Folder(folder!!)
+                        app.updateSettings { it.copy(source = src, mainFile = main!!, appendFile = null) }
+                        onDone()
+                    })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Step(n: Int, title: String, sub: String, done: Boolean, action: @Composable () -> Unit) {
+    val c = Ledger.colors
+    Row(verticalAlignment = Alignment.Top) {
+        Box(Modifier.size(32.dp).background(if (done) c.okContainer else c.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+            Text(if (done) "✓" else n.toString(), color = if (done) c.ok else c.onPrimaryContainer, fontSize = 14.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(sub, color = c.fg2, style = MaterialTheme.typography.bodySmall)
+            action()
+        }
+    }
+}
