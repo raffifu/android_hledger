@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ledger</string>
+    <string name="widget_quick_add">Tambah cepat</string>
+    <string name="widget_quick_add_desc">Tombol Pengeluaran, Pemasukan, dan Transfer yang membuka Tambah</string>
+    <string name="widget_summary">Ringkasan Ledger</string>
+    <string name="widget_summary_desc">Pengeluaran bulan ini, disembunyikan sampai diketuk, dan tambah cepat</string>
+    <string name="widget_summary_amounts">Ringkasan Ledger dengan jumlah</string>
+    <string name="widget_summary_amounts_desc">Pengeluaran bulan ini selalu terlihat, dan tambah cepat</string>
+    <string name="shortcut_spending">Pengeluaran</string>
+    <string name="shortcut_spending_long">Catat pengeluaran</string>
+    <string name="shortcut_income">Pemasukan</string>
+    <string name="shortcut_income_long">Catat pemasukan</string>
+    <string name="shortcut_transfer">Pindah dana</string>
+    <string name="shortcut_transfer_long">Catat pindah dana</string>
 </resources>

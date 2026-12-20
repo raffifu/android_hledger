@@ -1,6 +1,27 @@
 package app.hledgerapp.android
 
 import android.app.Application
+import android.Manifest
+import android.app.ActivityManager
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.lifecycleScope
+import app.hledgerapp.android.reminders.ReminderNotifications
+import app.hledgerapp.android.reminders.ReminderScheduler
+import app.hledgerapp.android.widget.QuickAddReceiver
+import app.hledgerapp.android.widget.SummaryAmountsReceiver
+import app.hledgerapp.android.widget.SummaryReceiver
+import app.hledgerapp.android.widget.WidgetUpdater
+import app.hledgerapp.model.LaunchRequest
+import app.hledgerapp.ui.HomeWidget
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalDate
 import android.app.LocaleManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -50,11 +71,24 @@ class LedgerApplication : Application() {
     lateinit var ledger: LedgerApp
         private set
 
+    /** Lives as long as the process: the ledger's work, the widget updates and the reminder checks run here. */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     override fun onCreate() {
         super.onCreate()
         // JGit looks for a home folder for its user config; give it the app's own.
         System.setProperty("user.home", filesDir.absolutePath)
-        ledger = LedgerApp(AndroidPlatform(this), AndroidSettingsStore(this), CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        ledger = LedgerApp(AndroidPlatform(this), AndroidSettingsStore(this), scope)
+        ReminderNotifications.createChannel(this)
+        WidgetUpdater.watch(this, ledger, scope)
+        // Plan the next reminder now and whenever its settings change.
+        scope.launch {
+            ledger.settings.map { it.reminder }.distinctUntilChanged().collect { ReminderScheduler.schedule(this@LedgerApplication, it) }
+        }
+        // Saving an entry dated today clears a reminder that is showing.
+        scope.launch {
+            ledger.saved.collect { d -> if (d == LocalDate.now(ZoneId.systemDefault())) ReminderNotifications.cancel(this@LedgerApplication) }
+        }
     }
 }
 
@@ -66,6 +100,12 @@ class MainActivity : ComponentActivity() {
     private val pickTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         onFolder?.invoke(uri?.let { TreePaths.toPath(it) })
         onFolder = null
+    }
+
+    private var onNotifications: ((Boolean) -> Unit)? = null
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+        onNotifications?.invoke(NotificationManagerCompat.from(this).areNotificationsEnabled())
+        onNotifications = null
     }
 
     private val fonts by lazy {
@@ -104,6 +144,32 @@ class MainActivity : ComponentActivity() {
                     if (tag == null) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(tag)
             }
         }
+        override fun notificationsAllowed(): Boolean = NotificationManagerCompat.from(this@MainActivity).areNotificationsEnabled()
+        override fun requestNotifications(onResult: (Boolean) -> Unit) {
+            val needsAsking = Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            if (!needsAsking) { onResult(notificationsAllowed()); return }
+            onNotifications = onResult
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        override fun openNotificationSettings() {
+            val i = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            runCatching { startActivity(i) }
+        }
+        override fun batteryRestricted(): Boolean = getSystemService(ActivityManager::class.java)?.isBackgroundRestricted == true
+        override fun openBatterySettings() {
+            runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+        }
+        override fun pinWidget(widget: HomeWidget): Boolean {
+            val m = AppWidgetManager.getInstance(this@MainActivity)
+            if (!m.isRequestPinAppWidgetSupported) return false
+            val cls = when (widget) {
+                HomeWidget.QuickAdd -> QuickAddReceiver::class.java
+                HomeWidget.Summary -> SummaryReceiver::class.java
+                HomeWidget.SummaryWithAmounts -> SummaryAmountsReceiver::class.java
+            }
+            return runCatching { m.requestPinAppWidget(ComponentName(this@MainActivity, cls), null, null) }.getOrDefault(false)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -137,10 +203,33 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        if (savedInstanceState == null) handleLaunch(intent)
     }
 
     override fun onResume() {
         super.onResume()
         resumes.intValue++
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunch(intent)
+    }
+
+    /** A widget, launcher shortcut or reminder asked to open Add. */
+    private fun handleLaunch(intent: Intent?) {
+        intent ?: return
+        val req = LaunchRequest.parse(intent.action, intent.getStringExtra(LaunchRequest.EXTRA_KIND), intent.getStringExtra(LaunchRequest.EXTRA_PAYEE))
+            ?: return
+        if (intent.getBooleanExtra(LaunchRequest.EXTRA_FROM_REMINDER, false)) ReminderNotifications.cancel(this)
+        val app = (application as LedgerApplication).ledger
+        if (!app.settings.value.configured) { nav.tab(Route.Setup); return }
+        lifecycleScope.launch {
+            // Right after the app starts, the recent entries aren't read yet; a payee needs them for its accounts.
+            if (req.payee != null && app.recent.value.isEmpty()) withTimeoutOrNull(4_000) { app.recent.first { it.isNotEmpty() } }
+            nav.tab(Route.Accounts)
+            nav.push(Route.Add(req.form(app.recent.value, app.accounts.value), focusAmount = true))
+        }
     }
 }

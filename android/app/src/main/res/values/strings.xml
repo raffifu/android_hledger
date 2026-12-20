@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ledger</string>
+    <!-- Widget picker and launcher shortcuts; the rest of the app's words are in ui/Strings.kt -->
+    <string name="widget_quick_add">Quick add</string>
+    <string name="widget_quick_add_desc">Spending, Income and Transfer buttons that open Add</string>
+    <string name="widget_summary">Ledger summary</string>
+    <string name="widget_summary_desc">This month\'s spending, hidden until you tap, and quick add</string>
+    <string name="widget_summary_amounts">Ledger summary with amounts</string>
+    <string name="widget_summary_amounts_desc">This month\'s spending always shown, and quick add</string>
+    <string name="shortcut_spending">Spending</string>
+    <string name="shortcut_spending_long">Add spending</string>
+    <string name="shortcut_income">Income</string>
+    <string name="shortcut_income_long">Add income</string>
+    <string name="shortcut_transfer">Transfer</string>
+    <string name="shortcut_transfer_long">Add a transfer</string>
 </resources>

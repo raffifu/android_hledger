@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon. Each opens Add with the kind chosen; nothing is saved until you press Save. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutId="add_spending"
+        android:shortcutLongLabel="@string/shortcut_spending_long"
+        android:shortcutShortLabel="@string/shortcut_spending">
+        <intent
+            android:action="app.hledgerapp.action.ADD"
+            android:data="hledgerapp://add/Spending"
+            android:targetClass="app.hledgerapp.android.MainActivity"
+            android:targetPackage="app.hledgerapp">
+            <extra android:name="kind" android:value="Spending" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutId="add_income"
+        android:shortcutLongLabel="@string/shortcut_income_long"
+        android:shortcutShortLabel="@string/shortcut_income">
+        <intent
+            android:action="app.hledgerapp.action.ADD"
+            android:data="hledgerapp://add/Income"
+            android:targetClass="app.hledgerapp.android.MainActivity"
+            android:targetPackage="app.hledgerapp">
+            <extra android:name="kind" android:value="Income" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add"
+        android:shortcutId="add_transfer"
+        android:shortcutLongLabel="@string/shortcut_transfer_long"
+        android:shortcutShortLabel="@string/shortcut_transfer">
+        <intent
+            android:action="app.hledgerapp.action.ADD"
+            android:data="hledgerapp://add/Transfer"
+            android:targetClass="app.hledgerapp.android.MainActivity"
+            android:targetPackage="app.hledgerapp">
+            <extra android:name="kind" android:value="Transfer" />
+        </intent>
+    </shortcut>
+</shortcuts>

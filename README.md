@@ -19,7 +19,20 @@ The app never adds up or converts amounts itself: every figure on screen is hled
   an optional description (recent payees fill in the accounts), date chips. More options has status,
   a note or tags, splitting across several accounts, and the exact journal text that will be written.
 - **Settings**: sync and check status, where new entries go, theme, language (English and
-  Indonesian, also via Android's per-app language setting), default period.
+  Indonesian, also via Android's per-app language setting), default period, and Widget and reminders.
+- **Home screen widgets** (Jetpack Glance): *Quick add* (Spending, Income, Transfer; a single + when
+  narrow), *Ledger summary* (this month's spending as `hledger is -p thismonth` reports it, hidden as
+  `Rp ••••` until you tap it) and *Ledger summary with amounts* (always shown). Both summaries show the
+  last entry, entries waiting to sync, a + button and up to three recent payees. Widgets only open the
+  Add screen: they never save, run hledger or touch git. They draw `widget.json`, a snapshot the app
+  saves after each refresh or save.
+- **Launcher shortcuts**: long-press the icon for Spending, Income or Transfer.
+- **Reminders**: off until you turn them on. Notifications at 12:00 and 19:00 (either time can be
+  changed or turned off, every day or weekdays), from the phone's own AlarmManager, so no Google
+  services. With *Only when nothing is added* on, 12:00 stays quiet if anything is dated today and
+  19:00 stays quiet if the count went up since 12:00. The check is one local `hledger print` (no git
+  pull, no network). Buttons: Add spending, Snooze 1 hour, Nothing today. Saving an entry dated today
+  clears a showing reminder.
 
 ## How saving works
 

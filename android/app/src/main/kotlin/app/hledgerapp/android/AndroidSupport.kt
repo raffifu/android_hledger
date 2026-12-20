@@ -83,3 +83,13 @@ object TreePaths {
         return if (rel.isEmpty()) base else "$base/$rel"
     }
 }
+
+/**
+ * The app's words for what is drawn outside Compose (widgets, notifications), following the language setting.
+ */
+fun appStrings(context: Context): app.hledgerapp.ui.Strings =
+    when (AndroidSettingsStore(context).load().language) {
+        app.hledgerapp.model.LanguageChoice.English -> app.hledgerapp.ui.Strings()
+        app.hledgerapp.model.LanguageChoice.Indonesian -> app.hledgerapp.ui.IndonesianStrings
+        app.hledgerapp.model.LanguageChoice.System -> app.hledgerapp.ui.stringsFor(context.resources.configuration.locales[0].language)
+    }

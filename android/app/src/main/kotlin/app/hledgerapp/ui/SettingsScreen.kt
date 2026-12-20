@@ -18,17 +18,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +51,9 @@ import app.hledgerapp.model.JournalSource
 import app.hledgerapp.model.LanguageChoice
 import app.hledgerapp.model.LedgerApp
 import app.hledgerapp.model.Load
+import app.hledgerapp.model.ReminderDays
+import app.hledgerapp.model.ReminderPolicy
+import app.hledgerapp.model.ReminderSettings
 import app.hledgerapp.model.ThemeChoice
 import app.hledgerapp.model.valueOrLast
 import kotlinx.coroutines.launch
@@ -156,6 +164,8 @@ fun SettingsScreen(app: LedgerApp, nav: Navigator) {
             }
         }
 
+        WidgetsAndReminders(app)
+
         Group(s.display) {
             Text(s.theme, modifier = Modifier.padding(top = 10.dp))
             ChipRow {
@@ -247,4 +257,105 @@ fun syncProblem(p: String, s: Strings): String = when {
     p == "merged-journal-error" -> s.syncProblemMergedError
     p == "push" -> s.syncProblemPush
     else -> p
+}
+
+private fun hhmm(minutes: Int) = "%02d:%02d".format(minutes / 60, minutes % 60)
+
+/** Settings > Widget and reminders: the reminder times and rule, and buttons that place each widget. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WidgetsAndReminders(app: LedgerApp) {
+    val s = Ledger.strings
+    val c = Ledger.colors
+    val ui = LocalUiPlatform.current
+    val settings by app.settings.collectAsState()
+    val r = settings.reminder
+    val resumes = LocalResumeCount.current
+    // Read again when you come back from the system pages.
+    val allowed = remember(resumes, r.enabled) { ui.notificationsAllowed() }
+    val restricted = remember(resumes) { ui.batteryRestricted() }
+    var editing by remember { mutableStateOf<Int?>(null) }
+    var pinFailed by remember { mutableStateOf(false) }
+    val times = ReminderPolicy.times(r)
+
+    fun setReminder(f: (ReminderSettings) -> ReminderSettings) = app.updateSettings { it.copy(reminder = f(it.reminder)) }
+
+    Group(s.widgetsAndReminders) {
+        Line(s.reminders, s.remindersSub) {
+            Switch(checked = r.enabled, onCheckedChange = { on ->
+                if (on) ui.requestNotifications { setReminder { it.copy(enabled = true) } }
+                else setReminder { it.copy(enabled = false) }
+            })
+        }
+        if (r.enabled) {
+            if (!allowed) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(s.notificationsOff, color = c.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    LinkButton(s.turnOn) { ui.openNotificationSettings() }
+                }
+            }
+            if (restricted) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(s.batteryRestricted, color = c.pending, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    LinkButton(s.batterySetting) { ui.openBatterySettings() }
+                }
+            }
+            HorizontalDivider(color = c.outline)
+            times.forEachIndexed { i, t ->
+                Line(if (i == 0) s.firstReminder else s.secondReminder) { LinkButton(hhmm(t)) { editing = i } }
+                HorizontalDivider(color = c.outline)
+            }
+            if (times.size < 2) {
+                Line(s.addSecondTime) { LinkButton(s.widgetAdd) { editing = times.size } }
+                HorizontalDivider(color = c.outline)
+            }
+            Text(s.reminderDays, modifier = Modifier.padding(top = 10.dp))
+            ChipRow {
+                listOf(ReminderDays.Every to s.everyDay, ReminderDays.Weekdays to s.weekdays).forEach { (d, l) ->
+                    Chip(l, r.days == d, { setReminder { it.copy(days = d) } })
+                }
+            }
+            HorizontalDivider(color = c.outline)
+            Line(s.onlyWhenNothing, s.onlyWhenNothingSub(times.firstOrNull()?.let(::hhmm) ?: "-", times.getOrNull(1)?.let(::hhmm))) {
+                Switch(checked = r.onlyIfNothingToday, onCheckedChange = { on -> setReminder { it.copy(onlyIfNothingToday = on) } })
+            }
+        }
+        HorizontalDivider(color = c.outline)
+        Text(s.addToHomeScreen, modifier = Modifier.padding(top = 10.dp))
+        listOf(
+            Triple(HomeWidget.QuickAdd, s.widgetQuickAdd, s.widgetQuickAddSub),
+            Triple(HomeWidget.Summary, s.widgetSummary, s.widgetSummarySub),
+            Triple(HomeWidget.SummaryWithAmounts, s.widgetSummaryAmounts, s.widgetSummaryAmountsSub),
+        ).forEach { (w, label, sub) ->
+            Line(label, sub) { LinkButton(s.widgetAdd) { pinFailed = !ui.pinWidget(w) } }
+        }
+        if (pinFailed) Text(s.pinUnsupported, color = c.fg2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp))
+    }
+
+    val slot = editing
+    if (slot != null) key(slot) {
+        val start = times.getOrNull(slot) ?: if (slot == 0) 12 * 60 else 19 * 60
+        val state = rememberTimePickerState(initialHour = start / 60, initialMinute = start % 60, is24Hour = true)
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(s.reminderTime) },
+            text = { TimePicker(state = state) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val m = state.hour * 60 + state.minute
+                    setReminder { it.copy(times = (ReminderPolicy.times(it).filterIndexed { i, _ -> i != slot } + m).distinct().sorted()) }
+                    editing = null
+                }) { Text(s.save) }
+            },
+            dismissButton = {
+                Row {
+                    if (slot < times.size) TextButton(onClick = {
+                        setReminder { it.copy(times = ReminderPolicy.times(it).filterIndexed { i, _ -> i != slot }) }
+                        editing = null
+                    }) { Text(s.turnOff) }
+                    TextButton(onClick = { editing = null }) { Text(s.cancel) }
+                }
+            },
+        )
+    }
 }

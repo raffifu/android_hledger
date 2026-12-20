@@ -59,7 +59,21 @@ interface UiPlatform {
     fun requestAllFilesAccess()
     /** The per-app language setting on Android 13+, else nothing. */
     fun setLanguage(tag: String?)
+
+    /** Whether this app may post notifications (the system switch, and the Android 13+ permission). */
+    fun notificationsAllowed(): Boolean
+    /** Asks for the notification permission when Android needs one; [onResult] gets whether notifications can show. */
+    fun requestNotifications(onResult: (Boolean) -> Unit)
+    fun openNotificationSettings()
+    /** True when battery use is Restricted for the app, so alarms may not fire. */
+    fun batteryRestricted(): Boolean
+    fun openBatterySettings()
+    /** Asks the launcher to place a widget. False when the launcher can't do it from inside an app. */
+    fun pinWidget(widget: HomeWidget): Boolean
 }
+
+/** The home screen widgets the app offers. */
+enum class HomeWidget { QuickAdd, Summary, SummaryWithAmounts }
 
 val LocalUiPlatform = staticCompositionLocalOf<UiPlatform> { error("no UiPlatform") }
 

@@ -33,7 +33,8 @@ sealed interface Route {
     data object Settings : Route
     data class Register(val account: String) : Route
     data class Detail(val transaction: Transaction) : Route
-    data class Add(val start: AddForm? = null) : Route
+    /** [focusAmount]: opened from a widget, shortcut or reminder, so the amount field gets the keyboard. */
+    data class Add(val start: AddForm? = null, val focusAmount: Boolean = false) : Route
     data object Setup : Route
 }
 
@@ -101,7 +102,7 @@ fun AppRoot(app: LedgerApp, nav: Navigator) {
                 Route.Settings -> SettingsScreen(app, nav)
                 is Route.Register -> RegisterScreen(app, r.account, nav, onFilter = { q -> transactions.run(q); nav.tab(Route.Transactions) })
                 is Route.Detail -> DetailScreen(app, r.transaction, nav, onFilter = { q -> transactions.run(q); nav.tab(Route.Transactions) })
-                is Route.Add -> AddScreen(app, r.start, nav, onSeeList = { transactions.run(""); nav.tab(Route.Transactions) })
+                is Route.Add -> AddScreen(app, r.start, nav, focusAmount = r.focusAmount, onSeeList = { transactions.run(""); nav.tab(Route.Transactions) })
                 Route.Setup -> SetupScreen(app, onDone = { nav.tab(Route.Accounts) }, onCancel = if (settings.configured) ({ nav.pop() }) else null)
             }
         }

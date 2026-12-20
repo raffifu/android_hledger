@@ -42,11 +42,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
@@ -77,7 +80,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 
 @Composable
-fun AddScreen(app: LedgerApp, start: AddForm?, nav: Navigator, onSeeList: () -> Unit) {
+fun AddScreen(app: LedgerApp, start: AddForm?, nav: Navigator, focusAmount: Boolean = false, onSeeList: () -> Unit) {
     val scope = rememberCoroutineScope()
     val model = remember { AddModel(app, scope) }
     remember(start) {
@@ -94,13 +97,13 @@ fun AddScreen(app: LedgerApp, start: AddForm?, nav: Navigator, onSeeList: () -> 
         }
         when (val p = phase) {
             is AddPhase.Done -> SavedView(app, model, p, onSeeList)
-            else -> EditView(app, model, p == AddPhase.Checking)
+            else -> EditView(app, model, p == AddPhase.Checking, focusAmount)
         }
     }
 }
 
 @Composable
-private fun EditView(app: LedgerApp, model: AddModel, checking: Boolean) {
+private fun EditView(app: LedgerApp, model: AddModel, checking: Boolean, focusAmount: Boolean = false) {
     val s = Ledger.strings
     val c = Ledger.colors
     val f by model.form.collectAsState()
@@ -113,6 +116,8 @@ private fun EditView(app: LedgerApp, model: AddModel, checking: Boolean) {
     val today = model.today()
     var pickDate by remember { mutableStateOf(false) }
     val journalError = (health as? Load.Ready)?.value?.error
+    val amountFocus = remember { FocusRequester() }
+    LaunchedEffect(focusAmount) { if (focusAmount && f.amount.isEmpty()) runCatching { amountFocus.requestFocus() } }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -149,7 +154,7 @@ private fun EditView(app: LedgerApp, model: AddModel, checking: Boolean) {
                     decorationBox = { inner ->
                         Box { if (shown.isEmpty()) Text("0", style = Ledger.numberStyle.copy(fontSize = 44.sp, fontWeight = FontWeight.ExtraBold), color = c.outline); inner() }
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusRequester(amountFocus),
                 )
             }
             HorizontalDivider(color = if (error is AddError.Form && f.amountValue() == null) c.error else c.outline)

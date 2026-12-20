@@ -14,13 +14,17 @@ import app.hledgerapp.core.JournalAppender
 import app.hledgerapp.core.LedgerEngine
 import app.hledgerapp.core.LedgerError
 import app.hledgerapp.core.LocalLedgerEngine
+import app.hledgerapp.core.Period
 import app.hledgerapp.core.ProcessHledgerRunner
 import app.hledgerapp.core.PullResult
 import app.hledgerapp.core.Transaction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -31,6 +35,7 @@ import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 
 /** What the app needs from the phone. The Android side fills it in; tests use folders on the computer. */
 interface Platform {
@@ -109,6 +114,10 @@ class LedgerApp(
     /** Bumped after every change to the journal so screens reload. */
     private val _revision = MutableStateFlow(0)
     val revision: StateFlow<Int> = _revision.asStateFlow()
+
+    /** The date of each entry saved on this phone, as it's saved; a reminder for today clears when one is dated today. */
+    private val _saved = MutableSharedFlow<LocalDate>(extraBufferCapacity = 16)
+    val saved: SharedFlow<LocalDate> = _saved.asSharedFlow()
 
     private val writeLock = Mutex()
     private var engineFor: Pair<String, LedgerEngine>? = null
@@ -289,8 +298,21 @@ class LedgerApp(
             _sync.update { it.copy(kind = SyncStatus.Kind.Git, waiting = st?.ahead ?: it.waiting, problem = pushProblem,
                 lastSync = if (pushed) Instant.now() else it.lastSync) }
         }
+        _saved.tryEmit(draft.date)
         scope.launch { refresh(pull = false) }
         AddOutcome.Saved(result.text, target.name, pushed, pushProblem)
+    }
+
+    /** How many entries hledger finds dated today on the journal as it is on the phone. The date is written out, not
+     *  date:today, so a cached answer from yesterday can never be reused. */
+    suspend fun todayCount(): Int = engine().transactions("date:" + LocalDate.now(platform.zone)).size
+
+    /** What the home screen widgets show, from what the app last read. hledger gives the month's spending. */
+    suspend fun snapshot(now: ZonedDateTime = ZonedDateTime.now(platform.zone)): WidgetSnapshot {
+        if (!settings.value.configured) return WidgetSnapshot.notSetUp(now)
+        val broken = health.value.valueOrLast()?.error != null
+        val recap = if (broken) null else runCatching { engine().recap(Period.ThisMonth) }.getOrNull()
+        return WidgetSnapshot.build(recap, recent.value, accounts.value, sync.value.waiting, broken, now)
     }
 
     fun forgetJournal() {

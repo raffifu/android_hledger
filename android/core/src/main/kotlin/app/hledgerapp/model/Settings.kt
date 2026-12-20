@@ -33,6 +33,20 @@ sealed interface JournalSource {
 data class SavedSearch(val name: String, val query: String)
 
 @Serializable
+enum class ReminderDays { Every, Weekdays }
+
+/** The add reminders. Off until you turn them on in Settings, because turning them on asks for notifications. */
+@Serializable
+data class ReminderSettings(
+    val enabled: Boolean = false,
+    /** Minutes after midnight in the phone's time zone: 12:00 and 19:00 unless you change them. At most two. */
+    val times: List<Int> = listOf(12 * 60, 19 * 60),
+    val days: ReminderDays = ReminderDays.Every,
+    /** Stay quiet when entries dated today already exist (see [ReminderPolicy.shouldNotify]). */
+    val onlyIfNothingToday: Boolean = true,
+)
+
+@Serializable
 data class AppSettings(
     val source: JournalSource? = null,
     /** The main journal, relative to the repository or folder. */
@@ -48,6 +62,7 @@ data class AppSettings(
         SavedSearch("This month", "date:thismonth"),
         SavedSearch("Pending", "status:!"),
     ),
+    val reminder: ReminderSettings = ReminderSettings(),
 ) {
     val configured: Boolean get() = source != null
 
