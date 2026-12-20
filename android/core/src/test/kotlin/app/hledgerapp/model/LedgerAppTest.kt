@@ -43,6 +43,13 @@ class LedgerAppTest {
         assertTrue(j.readText().contains("Rp45.000"))
     }
 
+    @Test fun emptyFolderGetsMainJournal() {
+        val dir = Files.createTempDirectory("empty").toFile()
+        val app = LedgerApp(platform(), MemorySettingsStore(), scope)
+        assertEquals(listOf("main.journal"), app.journalCandidates(dir))
+        assertTrue(File(dir, "main.journal").isFile)
+    }
+
     @Test fun gitModeClonesAddsAndPushes() = runBlocking {
         val remote = Files.createTempDirectory("remote").toFile()
         Git.init().setBare(true).setDirectory(remote).setInitialBranch("main").call().close()

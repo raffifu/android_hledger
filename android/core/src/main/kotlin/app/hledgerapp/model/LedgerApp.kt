@@ -169,8 +169,11 @@ class LedgerApp(
         g.cloneFrom(url.trim(), branch.trim().ifBlank { null })
     }
 
-    /** Journal-looking files in the chosen place, for picking the main file during setup. */
+    /** Journal-looking files in the chosen place, for picking the main file during setup. With none, creates an empty main.journal. */
     fun journalCandidates(root: File): List<String> =
+        findJournals(root).ifEmpty { runCatching { File(root, "main.journal").createNewFile() }; findJournals(root) }
+
+    private fun findJournals(root: File): List<String> =
         root.walkTopDown().maxDepth(3).onEnter { it.name != ".git" }
             .filter { it.isFile && (it.extension in setOf("journal", "hledger", "j", "ledger")) && !it.name.startsWith(".") }
             .map { it.relativeTo(root).path }
