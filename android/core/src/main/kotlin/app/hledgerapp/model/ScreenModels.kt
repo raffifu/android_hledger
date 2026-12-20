@@ -14,7 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -29,7 +29,8 @@ class AccountsModel(private val app: LedgerApp, private val scope: CoroutineScop
     private var job: Job? = null
 
     init {
-        scope.launch { app.revision.drop(1).collect { load() } }
+        // Every refresh bumps the revision, so this is the one place a reload starts (0: nothing read yet).
+        scope.launch { app.revision.filter { it > 0 }.collect { load() } }
     }
 
     fun setPeriod(p: Period) { _period.value = p; load() }
@@ -73,7 +74,7 @@ class TransactionsModel(private val app: LedgerApp, private val scope: Coroutine
     private var job: Job? = null
 
     init {
-        scope.launch { app.revision.drop(1).collect { run(query.value, keepDraft = true) } }
+        scope.launch { app.revision.filter { it > 0 }.collect { run(query.value, keepDraft = true) } }
     }
 
     fun submit() = run(draft.value)

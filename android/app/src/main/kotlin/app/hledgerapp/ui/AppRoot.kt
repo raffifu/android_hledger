@@ -64,9 +64,8 @@ fun AppRoot(app: LedgerApp, nav: Navigator) {
         if (!settings.configured) {
             if (nav.current != Route.Setup) nav.tab(Route.Setup)
         } else {
+            // The screen models reload when refresh bumps the revision; loading here too ran everything twice.
             app.refresh()
-            accounts.load()
-            transactions.run(transactions.query.value, keepDraft = true)
         }
     }
 

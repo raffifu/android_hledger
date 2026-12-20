@@ -89,11 +89,11 @@ jobs:
       - name: Core tests with the arm64 hledger
         working-directory: android
         run: ./gradlew -PcoreOnly=true :core:test -Phledger.test.binary="$GITHUB_WORKSPACE/hledger-arm64/libhledger.so" --console=plain
-      - name: Build the debug APK
+      - name: Build the release APK
         working-directory: android
-        run: ./gradlew assembleDebug -Phledger.binary="$GITHUB_WORKSPACE/hledger-arm64/libhledger.so" -Phledger.sha256="$(cat "$GITHUB_WORKSPACE/hledger-arm64/libhledger.so.sha256")" --console=plain
+        run: ./gradlew assembleRelease -Phledger.binary="$GITHUB_WORKSPACE/hledger-arm64/libhledger.so" -Phledger.sha256="$(cat "$GITHUB_WORKSPACE/hledger-arm64/libhledger.so.sha256")" --console=plain
       - uses: actions/upload-artifact@v4
         with:
-          name: app-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: app-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30

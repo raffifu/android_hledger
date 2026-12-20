@@ -129,7 +129,7 @@ fun TransactionsScreen(app: LedgerApp, model: TransactionsModel, nav: Navigator)
             }
         }
         if (journalError != null) {
-            Column(Modifier.padding(16.dp)) { JournalErrorNotice(journalError, s, { scope.launch { app.refresh() } }, ui::copy) }
+            Column(Modifier.padding(16.dp)) { JournalErrorNotice(journalError, s, { scope.launch { app.refresh(force = true) } }, ui::copy) }
         }
         val list = results.valueOrLast()
         when {

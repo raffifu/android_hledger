@@ -68,8 +68,8 @@ nix run .#apk
 ```
 
 This builds hledger 2.0 for arm64 (statically linked against musl, so it needs nothing from Android),
-puts it in the APK as `lib/arm64-v8a/libhledger.so`, and builds the debug APK at
-`android/app/build/outputs/apk/debug/app-debug.apk`. The first run cross-compiles GHC, which takes
+puts it in the APK as `lib/arm64-v8a/libhledger.so`, and builds the release APK (much faster than a debug build, signed with your debug key) at
+`android/app/build/outputs/apk/release/app-release.apk`. The first run cross-compiles GHC, which takes
 an hour or two; after that it's cached.
 
 If you already have an arm64 hledger, skip that: `HLEDGER_ANDROID_BINARY=/path/to/hledger nix run .#apk`.
@@ -82,7 +82,7 @@ nix run .#test
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the same tests, builds the arm64 hledger (cached
 until the Nix files change), runs the tests again with that arm64 binary under qemu, and builds the
-debug APK. Each run's APK is under the run's Artifacts as `app-debug-apk`.
+release APK. Each run's APK is under the run's Artifacts as `app-release-apk`.
 
 `checks/uicheck` compiles the Compose screens against Compose for desktop (and `./gradlew :core:test`
 there runs the core tests), for places where Google's Maven repository can't be reached.

@@ -49,7 +49,14 @@ class ProcessHledgerRunner(
         var err = ""
         val t1 = thread(name = "hledger-out") { out = p.inputStream.bufferedReader(Charsets.UTF_8).readText() }
         val t2 = thread(name = "hledger-err") { err = p.errorStream.bufferedReader(Charsets.UTF_8).readText() }
-        if (!p.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)) {
+        val finished = try {
+            p.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)
+        } catch (e: InterruptedException) {
+            // The caller gave up (a newer load replaced this one): stop hledger instead of letting it run on.
+            p.destroyForcibly()
+            throw e
+        }
+        if (!finished) {
             p.destroyForcibly()
             t1.join(1000); t2.join(1000)
             throw TimeoutException("hledger took longer than ${timeoutMillis / 1000} seconds")

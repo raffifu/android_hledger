@@ -110,7 +110,7 @@ fun AccountsScreen(app: LedgerApp, model: AccountsModel, nav: Navigator) {
             }
             if (journalError != null) item {
                 Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    JournalErrorNotice(journalError, s, onRetry = { scope.launch { app.refresh() } }, onCopy = ui::copy)
+                    JournalErrorNotice(journalError, s, onRetry = { scope.launch { app.refresh(force = true) } }, onCopy = ui::copy)
                 }
             }
             if (sync.conflictCopies.isNotEmpty()) item {

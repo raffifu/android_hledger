@@ -189,11 +189,15 @@ class LedgerApp(
             .sortedWith(compareBy({ it != "main.journal" }, { it.count { c -> c == '/' } }, { it }))
             .toList()
 
-    /** Pulls when online (git), then has hledger read and check the journal. */
-    suspend fun refresh(pull: Boolean = true) {
+    /**
+     * Pulls when online (git), then has hledger read and check the journal. hledger's answers stay cached
+     * while no journal file changed, so coming back to the app runs hledger only when something did.
+     * [force] reads everything again anyway, for the Check now and Retry buttons.
+     */
+    suspend fun refresh(pull: Boolean = true, force: Boolean = false) {
         if (!settings.value.configured) return
         if (pull) syncNow()
-        engineFor?.second?.invalidate()
+        if (force) engineFor?.second?.invalidate()
         _health.update { prev -> if (prev is Load.Ready) prev else Load.Loading }
         val h = runCatching { engine().health() }
         _health.value = h.fold({ Load.Ready(it) }, { Load.Failed(it, (_health.value as? Load.Ready)) })

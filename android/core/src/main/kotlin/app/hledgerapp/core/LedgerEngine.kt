@@ -2,6 +2,7 @@ package app.hledgerapp.core
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -84,6 +85,8 @@ class LocalLedgerEngine(
     private val cache = HashMap<List<String>, String>()
     private var knownFiles: List<File> = emptyList()
     private var healthCache: Pair<String, Health>? = null
+    /** The binary never changes while the app runs, so `--version` runs once. */
+    private var cachedVersion: String? = null
 
     private fun base(file: File = journal()) = listOf("--no-conf", "-f", file.absolutePath)
 
@@ -99,8 +102,13 @@ class LocalLedgerEngine(
         healthCache = null
     }
 
-    private suspend fun exec(args: List<String>): ProcessResult = gate.withPermit {
-        withContext(Dispatchers.IO) {
+    /**
+     * Runs hledger off the main thread. With [interruptible], cancelling the caller (a screen starting a newer
+     * load) stops the hledger process too, so it doesn't keep one of the [gate]'s permits busy. Checks and
+     * saves are never interrupted.
+     */
+    private suspend fun exec(args: List<String>, interruptible: Boolean = false): ProcessResult = gate.withPermit {
+        val block = {
             try {
                 runner.run(args, timeoutMillis)
             } catch (e: TimeoutException) {
@@ -109,7 +117,11 @@ class LocalLedgerEngine(
                 throw LedgerError.EngineUnavailable("couldn't start hledger: ${e.message}", e)
             }
         }
+        if (interruptible) runInterruptible(Dispatchers.IO) { block() } else withContext(Dispatchers.IO) { block() }
     }
+
+    /** hledger's JSON can be the whole journal; reading it on the main thread would freeze the screen. */
+    private suspend fun <T> parse(f: () -> T): T = withContext(Dispatchers.Default) { f() }
 
     /** Runs a read command, from the cache when nothing changed. Errors are sorted into journal or query problems. */
     private suspend fun read(args: List<String>, queryCommand: Boolean = true): String {
@@ -118,7 +130,7 @@ class LocalLedgerEngine(
             if (cacheKey != key) { cache.clear(); cacheKey = key }
             cache[args]?.let { return it }
         }
-        val r = exec(base() + args)
+        val r = exec(base() + args, interruptible = true)
         if (r.exitCode != 0) {
             val h = health()
             h.error?.let { throw it }
@@ -143,6 +155,9 @@ class LocalLedgerEngine(
     }
 
     override suspend fun health(): Health {
+        // Nothing changed since the last check: no hledger run at all. A changed include line changes the
+        // main file, so the stamp also catches a new or removed file.
+        healthCache?.let { (k, h) -> if (k == stamp()) return h }
         // files first: it tells us which files to watch.
         val filesRun = exec(base() + listOf("files"))
         if (filesRun.exitCode == 0) {
@@ -150,7 +165,7 @@ class LocalLedgerEngine(
         }
         val key = stamp()
         healthCache?.let { (k, h) -> if (k == key) return h }
-        val version = exec(listOf("--version")).let { HledgerText.version(it.stdout) }
+        val version = cachedVersion ?: exec(listOf("--version")).let { HledgerText.version(it.stdout) }.also { cachedVersion = it }
         val error = check(journal(), strict = true)
         val files = if (filesRun.exitCode == 0) HledgerText.lines(filesRun.stdout) else listOf(journal().absolutePath)
         val h = Health(version, files, error)
@@ -170,29 +185,29 @@ class LocalLedgerEngine(
         // Balances as of today: postings dated after today are left out.
         val asOfToday = listOf("-e", "tomorrow")
         val tree = listOf("--tree", "--no-elide", "-O", "json")
-        val bs = async { HledgerJson.compound(read(listOf("bs") + asOfToday + listOf("-O", "json"), false)) }
-        val bse = async { HledgerJson.compound(read(listOf("bse") + asOfToday + tree, false)) }
-        val inc = async { HledgerJson.compound(read(listOf("is") + period.args() + tree, false)) }
+        val bs = async { read(listOf("bs") + asOfToday + listOf("-O", "json"), false).let { parse { HledgerJson.compound(it) } } }
+        val bse = async { read(listOf("bse") + asOfToday + tree, false).let { parse { HledgerJson.compound(it) } } }
+        val inc = async { read(listOf("is") + period.args() + tree, false).let { parse { HledgerJson.compound(it) } } }
         Recap(netWorth = bs.await().total, balanceSheet = bse.await(), incomeStatement = inc.await())
     }
 
     override suspend fun transactions(query: String): List<Transaction> =
-        HledgerJson.transactions(read(listOf("print", "-O", "json") + terms(query))).asReversed()
+        read(listOf("print", "-O", "json") + terms(query)).let { parse { HledgerJson.transactions(it).asReversed() } }
 
     override suspend fun register(account: String, query: String): List<RegisterRow> {
         // aregister takes the first account matching the pattern, and includes its subaccounts.
         val acct = "^" + QueryBuilder.escapeRegex(account) + "$"
-        return HledgerJson.register(read(listOf("aregister", acct, "-O", "json") + terms(query))).asReversed()
+        return read(listOf("aregister", acct, "-O", "json") + terms(query)).let { parse { HledgerJson.register(it).asReversed() } }
     }
 
     override suspend fun accounts(): List<AccountInfo> =
-        HledgerText.accounts(read(listOf("accounts", "--types"), false))
+        read(listOf("accounts", "--types"), false).let { parse { HledgerText.accounts(it) } }
 
     override suspend fun payees(): List<String> = HledgerText.lines(read(listOf("payees"), false))
 
     override suspend fun printFile(journal: File, query: List<String>): List<Transaction> {
         val r = exec(base(journal) + listOf("print", "-O", "json") + query)
         if (r.exitCode != 0) throw LedgerError.Failed(HledgerErrors.clean(r.stderr))
-        return HledgerJson.transactions(r.stdout)
+        return parse { HledgerJson.transactions(r.stdout) }
     }
 }

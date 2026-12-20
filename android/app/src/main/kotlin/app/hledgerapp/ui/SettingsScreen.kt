@@ -129,7 +129,7 @@ fun SettingsScreen(app: LedgerApp, nav: Navigator) {
                 if (problem != null) Text(syncProblem(problem, s))
                 if (sync.merged.isNotEmpty()) Text(s.mergedNote(sync.merged.joinToString()))
                 SecondaryButton(if (settings.source is JournalSource.GitRepo) s.syncNow else s.checkNow) {
-                    if (!checking) scope.launch { checking = true; app.refresh(); checking = false }
+                    if (!checking) scope.launch { checking = true; app.refresh(force = true); checking = false }
                 }
             }
         }

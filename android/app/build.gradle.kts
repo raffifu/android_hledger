@@ -54,7 +54,9 @@ android {
 
     buildTypes {
         release {
-            // Not shrunk: JGit uses reflection R8 can't see. Signed with the debug key so it installs without setup.
+            // The build to install: a debug build runs Compose much slower, worst when a screen is first drawn.
+            // Not shrunk: JGit uses reflection R8 can't see. Signed with the debug key so it installs without setup,
+            // and over a debug build made on the same machine.
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
         }
@@ -68,6 +70,10 @@ android {
         // Unpack native libraries on install, so libhledger.so is a real file hledger can be run from.
         jniLibs.useLegacyPackaging = true
         resources.excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*.kotlin_module", "plugin.properties")
+    }
+    lint {
+        // The debug builds this replaced weren't linted either; lint can be its own CI step later.
+        checkReleaseBuilds = false
     }
     androidResources {
         generateLocaleConfig = false
@@ -89,6 +95,8 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons)
     implementation(libs.kotlinx.coroutines.android)
+    // Installs the startup profiles Compose ships with, so a sideloaded APK gets them too (Play does it otherwise).
+    implementation(libs.androidx.profileinstaller)
     // Home screen widgets
     implementation(libs.androidx.glance.appwidget)
     debugImplementation(libs.androidx.compose.ui.tooling)
