@@ -3,6 +3,7 @@
 
 import base64
 import hmac
+import html
 import logging
 import secrets
 from collections.abc import Awaitable, Callable
@@ -16,7 +17,7 @@ from pydantic import BaseModel, Field
 from ..application.services import AppError, Session, month_range
 from ..domain.models import Category, Member, Role, Transaction
 from ..infrastructure.container import Container
-from ..infrastructure.google import GmailClient, GoogleError
+from ..infrastructure.google import GmailClient, GoogleError, StaticToken
 from ..infrastructure.jwt import InvalidToken
 from .pages import HOME_HTML, PRIVACY_HTML
 
@@ -308,20 +309,42 @@ def create_app(get_container: ContainerFactory) -> FastAPI:
     # --------------------------------------------------------------------- Pub/Sub push from Gmail
 
     @app.post("/pubsub/push", status_code=204)
-    async def pubsub_push(c: C, authorization: Annotated[str | None, Header()] = None):
+    async def pubsub_push(c: C, request: Request, authorization: Annotated[str | None, Header()] = None):
         token = (authorization or "")[7:].strip() if (authorization or "").lower().startswith("bearer ") else ""
         try:
             await c.verifier.pubsub_push(token, c.config.pubsub_audience, c.config.pubsub_service_account)
         except InvalidToken as e:
             raise HTTPException(401, str(e)) from None
-        # The push body only says "something changed"; the history API tells us what.
-        await _sync(c)
+        # The push says which account changed; that account's history API says what.
+        email = None
+        try:
+            email = (decode_pubsub_data(await request.json()) or {}).get("emailAddress")
+        except (ValueError, AttributeError, TypeError):
+            pass  # an unreadable body still means "something changed": sync every account
+        if isinstance(email, str) and await c.repo.gmail_account(c.settings.ledger_id, email):
+            await c.sync(email)
+        else:
+            await c.sync()
         return Response(status_code=204)
 
     @app.post("/admin/sync")
     async def admin_sync(c: C, x_admin_token: Annotated[str | None, Header()] = None) -> dict[str, Any]:
         require_admin(c, x_admin_token)
-        return await _sync(c)
+        return await c.sync()
+
+    @app.get("/admin/gmail")
+    async def admin_gmail_accounts(c: C, x_admin_token: Annotated[str | None, Header()] = None) -> list[dict]:
+        require_admin(c, x_admin_token)
+        keep = ("email", "connected_at", "last_sync_at", "last_error", "watch_expires_at")
+        return [{k: a.get(k) for k in keep} for a in await c.repo.gmail_accounts(c.settings.ledger_id)]
+
+    @app.delete("/admin/gmail/{email}", status_code=204)
+    async def admin_gmail_disconnect(c: C, email: str, x_admin_token: Annotated[str | None, Header()] = None):
+        require_admin(c, x_admin_token)
+        if not await c.repo.remove_gmail_account(c.settings.ledger_id, email):
+            raise HTTPException(404, "No such Gmail account.")
+        await c.oauth.forget(email)
+        return Response(status_code=204)
 
     # --------------------------------------------------------------------- pairing the owner's phone
 
@@ -345,12 +368,12 @@ def create_app(get_container: ContainerFactory) -> FastAPI:
     # --------------------------------------------------------------------- one-time Gmail connection
 
     @app.get("/setup/google/start")
-    async def google_start(c: C, token: str):
+    async def google_start(c: C, token: str, email: str | None = None):
+        """Connects a Gmail account. Open it once per account; ``email`` only pre-fills Google's account picker."""
         require_admin(c, token)
         state = secrets.token_urlsafe(24)
         await c.kv.put("oauth_state:" + state, "1", 600)
-        login_hint = c.config.owner_emails[0] if c.config.owner_emails else None
-        return RedirectResponse(c.oauth.consent_url(state, login_hint), status_code=302)
+        return RedirectResponse(c.oauth.consent_url(state, email), status_code=302)
 
     @app.get("/setup/google/callback", response_class=HTMLResponse)
     async def google_callback(c: C, state: str, code: str | None = None, error: str | None = None):
@@ -359,36 +382,32 @@ def create_app(get_container: ContainerFactory) -> FastAPI:
         await c.kv.delete("oauth_state:" + state)
         if error or not code:
             return HTMLResponse("<p>Gmail access was not granted.</p>", status_code=400)
-        await c.oauth.exchange_code(code)
-        probe = GmailClient(c.http, c.oauth, "", c.config.pubsub_topic)
-        email = await probe.profile_email()
-        if c.config.owner_emails and email.lower() not in {e.lower() for e in c.config.owner_emails}:
-            raise HTTPException(403, "That Gmail account isn't one of the owner emails.")
+        tokens = await c.oauth.exchange_code(code)
+        probe = GmailClient(c.http, StaticToken(tokens["access_token"]), "", c.config.pubsub_topic)
+        email = (await probe.profile_email()).lower()
+        if c.config.owner_emails and email not in {e.lower() for e in c.config.owner_emails}:
+            raise HTTPException(403, "That Gmail account isn't in OWNER_EMAILS.")
         label_id = await probe.label_id_for(c.config.gmail_label)
         if label_id is None:
-            raise HTTPException(400, f"No Gmail label named {c.config.gmail_label!r}.")
+            raise HTTPException(400, f"No Gmail label named {c.config.gmail_label!r} in that account.")
+        await c.oauth.save(email, tokens)
         await c.categories.ensure_ledger()
-        await c.repo.save_gmail_connection(c.settings.ledger_id, email, label_id, None, None)
-        result = await _sync(c)
-        return HTMLResponse(f"<p>Gmail connected. First sync: {result.get('status')}.</p>")
+        await c.repo.save_gmail_account(c.settings.ledger_id, email, label_id, c.clock.now())
+        result = await c.sync(email)
+        accounts = [a["email"] for a in await c.repo.gmail_accounts(c.settings.ledger_id)]
+        listed = "".join(f"<li>{html.escape(a)}</li>" for a in accounts)
+        return HTMLResponse(
+            f"<p>Gmail connected. First sync: {html.escape(str(result.get('status')))}.</p>"
+            f"<p>Connected accounts:</p><ul>{listed}</ul>"
+            "<p>To add another account, open the setup link again and pick it.</p>",
+            headers={"cache-control": "no-store"},
+        )
 
     return app
 
 
-async def _sync(c: Container) -> dict[str, Any]:
-    sync = await c.sync_service()
-    if sync is None:
-        return {"status": "not_connected"}
-    try:
-        return await sync.sync()
-    except GoogleError as e:
-        log.error("sync failed: %s", e)
-        await c.repo.update_sync_state(c.settings.ledger_id, None, c.clock.now(), str(e))
-        return {"status": "error", "error": str(e)}
-
-
 def decode_pubsub_data(body: dict[str, Any]) -> dict[str, Any]:
-    """Helper for debugging: the base64 JSON Gmail puts in a Pub/Sub message."""
+    """The base64 JSON Gmail puts in a Pub/Sub message: ``{"emailAddress", "historyId"}``."""
     import json
 
     data = body.get("message", {}).get("data", "")

@@ -48,7 +48,5 @@ class Default(WorkerEntrypoint):
         # Every 10 minutes: catch anything Pub/Sub missed and renew the Gmail watch
         # when it has less than a day left.
         container = get_container(self.env)
-        sync = await container.sync_service()
-        if sync is not None:
-            result = await sync.sync()
-            print("scheduled sync:", result)
+        result = await container.sync()
+        print("scheduled sync:", result)

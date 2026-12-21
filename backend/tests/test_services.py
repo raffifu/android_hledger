@@ -240,19 +240,19 @@ def test_rejected_and_review_mails_are_recorded(app):
 def test_sync_uses_history_and_renews_watch(app):
     async def go():
         await owner_session(app)
-        await app["repo"].save_gmail_connection("main", "owner@example.com", "Label_1", None, None)
+        await app["repo"].save_gmail_account("main", "owner@example.com", "Label_1", NOW)
         mail = FakeMail({"a": fixture("qris"), "b": fixture("card")}, history=None)
-        sync = SyncService(app["repo"], app["clock"], app["settings"], mail, app["ingest"])
+        sync = SyncService(app["repo"], app["clock"], app["settings"], mail, app["ingest"], "owner@example.com")
         out = await sync.sync(max_messages=5)
         assert mail.watched == 1 and out["processed"] == {"transaction": 2}
-        conn = await app["repo"].gmail_connection("main")
+        conn = await app["repo"].gmail_account("main", "owner@example.com")
         assert conn["history_id"] == "100"
         mail.history = (["a", "c"], "120")
         mail.messages["c"] = fixture("topup")
         out = await sync.sync(max_messages=5)
         assert mail.watched == 1  # watch still valid for days
         assert out["processed"] == {"transaction": 1}
-        assert (await app["repo"].gmail_connection("main"))["history_id"] == "120"
+        assert (await app["repo"].gmail_account("main", "owner@example.com"))["history_id"] == "120"
 
     asyncio.run(go())
 
@@ -262,19 +262,19 @@ def test_sync_parses_one_mail_per_request_and_resumes(app):
 
     async def go():
         await owner_session(app)
-        await app["repo"].save_gmail_connection("main", "owner@example.com", "Label_1", None, None)
+        await app["repo"].save_gmail_account("main", "owner@example.com", "Label_1", NOW)
         mail = FakeMail({"a": fixture("qris"), "b": fixture("card")}, history=None)
-        sync = SyncService(app["repo"], app["clock"], app["settings"], mail, app["ingest"])
+        sync = SyncService(app["repo"], app["clock"], app["settings"], mail, app["ingest"], "owner@example.com")
         await sync.sync(max_messages=5)  # sets the starting history id
         mail.history = (["a", "b", "c", "d"], "130")
         mail.messages["c"] = fixture("topup")
         mail.messages["d"] = fixture("sadaqah")
         first = await sync.sync()
         assert first["left"] == 1 and sum(first["processed"].values()) == 1
-        assert (await app["repo"].gmail_connection("main"))["history_id"] == "100"  # not finished yet
+        assert (await app["repo"].gmail_account("main", "owner@example.com"))["history_id"] == "100"  # not finished yet
         second = await sync.sync()
         assert second["left"] == 0 and sum(second["processed"].values()) == 1
-        assert (await app["repo"].gmail_connection("main"))["history_id"] == "130"
+        assert (await app["repo"].gmail_account("main", "owner@example.com"))["history_id"] == "130"
 
     asyncio.run(go())
 
@@ -319,3 +319,22 @@ def test_queue_since_and_written(app):
         assert [h["action"] for h in history] == ["txn.created", "txn.categorized", "txn.written"]
 
     asyncio.run(go())
+
+
+def test_migration_moves_the_old_connection():
+    """0003 turns the one-account table into one row per account."""
+    import sqlite3
+    from pathlib import Path
+
+    migrations = sorted((Path(__file__).parents[1] / "migrations").glob("*.sql"))
+    conn = sqlite3.connect(":memory:")
+    for f in migrations[:2]:
+        conn.executescript(f.read_text())
+    conn.execute("INSERT INTO ledgers (id, name, created_at) VALUES ('main', 'Main', '2026-12-01T00:00:00Z')")
+    conn.execute(
+        "INSERT INTO gmail_connection (ledger_id, email, label_id, history_id) VALUES ('main', 'Owner@Example.com', 'L1', '42')"
+    )
+    conn.executescript(migrations[2].read_text())
+    rows = conn.execute("SELECT ledger_id, email, label_id, history_id FROM gmail_accounts").fetchall()
+    assert rows == [("main", "owner@example.com", "L1", "42")]
+    assert not conn.execute("SELECT name FROM sqlite_master WHERE name = 'gmail_connection'").fetchall()
