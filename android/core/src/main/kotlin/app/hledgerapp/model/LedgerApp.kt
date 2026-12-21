@@ -178,15 +178,26 @@ class LedgerApp(
         g.cloneFrom(url.trim(), branch.trim().ifBlank { null })
     }
 
-    /** Journal-looking files in the chosen place, for picking the main file during setup. With none, creates an empty main.journal. */
+    /** True when the chosen place has no main journal yet, or an empty one: the setup wizard may run. */
+    fun setupNeeded(): Boolean = mainJournal()?.let(SetupWriter::needed) ?: false
+
+    /** Writes the starter journal from the wizard (see [SetupWriter.create]); in git mode also commits and pushes. */
+    suspend fun createStarter(draft: SetupDraft): SetupResult = withContext(Dispatchers.IO) {
+        writeLock.withLock {
+            val s = settings.value
+            SetupWriter.create(draft, LocalDate.now(platform.zone), root(s) ?: throw LedgerError.Failed("no journal chosen yet"), s.mainFile, engine(), git())
+        }.also { if (it is SetupResult.Created) refresh(pull = false, force = true) }
+    }
+
+    /** Journal-looking files in the chosen place, for picking the main file during setup. With none, creates an empty main.beancount. */
     fun journalCandidates(root: File): List<String> =
-        findJournals(root).ifEmpty { runCatching { File(root, "main.journal").createNewFile() }; findJournals(root) }
+        findJournals(root).ifEmpty { runCatching { File(root, "main.beancount").createNewFile() }; findJournals(root) }
 
     private fun findJournals(root: File): List<String> =
         root.walkTopDown().maxDepth(3).onEnter { it.name != ".git" }
-            .filter { it.isFile && (it.extension in setOf("journal", "hledger", "j", "ledger")) && !it.name.startsWith(".") }
+            .filter { it.isFile && (it.extension in setOf("beancount", "bean")) && !it.name.startsWith(".") }
             .map { it.relativeTo(root).path }
-            .sortedWith(compareBy({ it != "main.journal" }, { it.count { c -> c == '/' } }, { it }))
+            .sortedWith(compareBy({ it != "main.beancount" }, { it.count { c -> c == '/' } }, { it }))
             .toList()
 
     /**

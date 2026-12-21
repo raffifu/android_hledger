@@ -50,7 +50,7 @@ data class ReminderSettings(
 data class AppSettings(
     val source: JournalSource? = null,
     /** The main journal, relative to the repository or folder. */
-    val mainFile: String = "main.journal",
+    val mainFile: String = "main.beancount",
     /** Where new entries go, relative too. Null means the main file. */
     val appendFile: String? = null,
     val theme: ThemeChoice = ThemeChoice.System,
