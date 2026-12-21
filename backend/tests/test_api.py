@@ -149,8 +149,8 @@ def test_full_flow(env):
     assert len(client.get("/queue", headers=owner).json()["items"]) == 1
 
     journal = client.get("/export/journal", headers=owner)
-    assert journal.status_code == 200 and "expenses:food  IDR 45000" in journal.text
-    assert "assets:other-bank:bni  IDR 300000" in journal.text
+    assert journal.status_code == 200 and "Expenses:Food  45000 IDR" in journal.text
+    assert "Assets:Other-bank:Bni  300000 IDR" in journal.text
     summary = client.get("/summary", headers=owner, params={"month": "2026-12"}).json()
     assert summary["by_category"] == {"Food": 45000}
 
