@@ -19,8 +19,8 @@ HOME_HTML = _page(
     """<h1>Jago Spending Tracker</h1>
 <p>A personal tool that turns Bank Jago transaction emails into entries for an
 <a href="https://hledger.org">hledger</a> journal.</p>
-<p>It reads only the Gmail messages under the label that the owner's Jago filter applies,
-with read-only access. It picks out the amount, date and merchant of each transaction and
+<p>It reads only the Gmail messages under the label that a Jago filter applies, in the accounts
+the owner connects, with read-only access. It picks out the amount, date and merchant of each transaction and
 sends them to the owner's hledger app on Android, where the owner picks a category and the
 entry is added to their journal.</p>
 <p>It is run by one person for their own spending and is not offered to the public.</p>
@@ -32,8 +32,9 @@ PRIVACY_HTML = _page(
     """<h1>Privacy policy</h1>
 <p>Jago Spending Tracker is a personal tool. This page says what it does with Google account data.</p>
 <h2>What it reads</h2>
-<p>With the Gmail read-only permission, it reads only the messages under one Gmail label, the label
-that the owner's filter puts Bank Jago's transaction emails under. It never sends, changes or deletes mail.</p>
+<p>With the Gmail read-only permission, it reads only the messages under one Gmail label in each
+connected account, the label that a filter puts Bank Jago's transaction emails under. It never sends,
+changes or deletes mail.</p>
 <h2>What it keeps</h2>
 <p>From each of those emails it keeps the transaction details (amount, date and time, merchant or
 counterparty, payment method and pocket) in a database on the owner's Cloudflare account. It also keeps

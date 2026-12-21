@@ -375,16 +375,19 @@ class IngestService:
 
 
 class SyncService:
-    """Pulls new Jago mail through Gmail history and keeps the watch alive."""
+    """Pulls new Jago mail from one Gmail account through its history, and keeps its watch alive."""
 
-    def __init__(self, repo: Repository, clock: Clock, settings: Settings, mail: MailSource, ingest: IngestService):
+    def __init__(
+        self, repo: Repository, clock: Clock, settings: Settings, mail: MailSource, ingest: IngestService, email: str
+    ):
         self.repo, self.clock, self.settings, self.mail, self.ingest = repo, clock, settings, mail, ingest
+        self.email = email.lower()
 
     async def sync(self, max_messages: int | None = None) -> dict[str, Any]:
         if max_messages is None:
             max_messages = self.settings.mails_per_run
         ledger = self.settings.ledger_id
-        conn = await self.repo.gmail_connection(ledger)
+        conn = await self.repo.gmail_account(ledger, self.email)
         if conn is None:
             return {"status": "not_connected"}
         now = self.clock.now()
@@ -416,7 +419,7 @@ class SyncService:
             counts[res.outcome] = counts.get(res.outcome, 0) + 1
         finished = len(pending) <= max_messages
         await self.repo.update_sync_state(
-            ledger, new_history if finished else history_id, self.clock.now(), None, renewed
+            ledger, self.email, new_history if finished else history_id, self.clock.now(), None, renewed
         )
         return {"status": "ok", "processed": counts, "left": max(0, len(pending) - max_messages)}
 

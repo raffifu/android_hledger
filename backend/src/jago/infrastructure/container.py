@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
+from typing import Any
 
 from ..application.ports import BlobStore, Clock, Crypto, Database, Http, KeyValue
 from ..application.services import (
@@ -16,10 +18,12 @@ from ..application.services import (
 )
 from ..domain.classify import CashMode
 from ..domain.models import OwnerProfile
-from .google import GmailClient, GoogleOAuth
+from .google import GmailClient, GoogleError, GoogleOAuth
 from .jwt import JwksCache, TokenVerifier
 from .push import UnifiedPushNotifier
 from .repository import Repository
+
+log = logging.getLogger("jago.sync")
 
 
 @dataclass
@@ -98,9 +102,35 @@ class Container:
         self.transactions = TransactionService(self.repo, clock, self.settings, notifier)
         self.reports = ReportService(self.repo, self.settings)
 
-    async def sync_service(self) -> SyncService | None:
-        conn = await self.repo.gmail_connection(self.settings.ledger_id)
-        if conn is None:
-            return None
-        gmail = GmailClient(self.http, self.oauth, conn["label_id"], self.config.pubsub_topic)
-        return SyncService(self.repo, self.clock, self.settings, gmail, self.ingest)
+    def sync_service_for(self, account: dict) -> SyncService:
+        email = account["email"]
+        gmail = GmailClient(self.http, self.oauth.account(email), account["label_id"], self.config.pubsub_topic)
+        return SyncService(self.repo, self.clock, self.settings, gmail, self.ingest, email)
+
+    async def sync_services(self, email: str | None = None) -> list[SyncService]:
+        """One per connected Gmail account, or only ``email``'s when it is connected."""
+        accounts = await self.repo.gmail_accounts(self.settings.ledger_id)
+        if email:
+            accounts = [a for a in accounts if a["email"] == email.lower()]
+        return [self.sync_service_for(a) for a in accounts]
+
+    async def sync(self, email: str | None = None) -> dict[str, Any]:
+        """Syncs the connected Gmail accounts (or one), sharing one request's mail budget between them."""
+        services = await self.sync_services(email)
+        if not services:
+            return {"status": "not_connected"}
+        budget = self.settings.mails_per_run
+        accounts: dict[str, Any] = {}
+        for sync in services:
+            try:
+                # Even with no budget left, a sync renews the account's watch and lists what's waiting.
+                result = await sync.sync(max_messages=budget)
+                budget = max(0, budget - sum(result.get("processed", {}).values()))
+            except GoogleError as e:
+                log.error("sync of %s failed: %s", sync.email, e)
+                await self.repo.update_sync_state(self.settings.ledger_id, sync.email, None, self.clock.now(), str(e))
+                result = {"status": "error", "error": str(e)}
+            accounts[sync.email] = result
+        ok = all(r.get("status") == "ok" for r in accounts.values())
+        return {"status": "ok" if ok else "error", "accounts": accounts}
+

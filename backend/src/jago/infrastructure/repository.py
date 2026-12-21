@@ -428,36 +428,43 @@ class Repository:
             (ledger_id, entity_id),
         )
 
-    async def gmail_connection(self, ledger_id: str) -> dict[str, Any] | None:
-        rows = await self.db.query("SELECT * FROM gmail_connection WHERE ledger_id = ?", (ledger_id,))
+    async def gmail_accounts(self, ledger_id: str) -> list[dict[str, Any]]:
+        return await self.db.query("SELECT * FROM gmail_accounts WHERE ledger_id = ? ORDER BY email", (ledger_id,))
+
+    async def gmail_account(self, ledger_id: str, email: str) -> dict[str, Any] | None:
+        rows = await self.db.query(
+            "SELECT * FROM gmail_accounts WHERE ledger_id = ? AND email = ?", (ledger_id, email.lower())
+        )
         return rows[0] if rows else None
 
-    async def save_gmail_connection(
-        self,
-        ledger_id: str,
-        email: str,
-        label_id: str,
-        history_id: str | None,
-        watch_expires_at: datetime | None,
-    ) -> None:
+    async def save_gmail_account(self, ledger_id: str, email: str, label_id: str, now: datetime) -> None:
+        """Connects an account, or reconnects it (keeping its history id so no mail is read twice)."""
         await self.db.execute(
-            "INSERT INTO gmail_connection (ledger_id, email, label_id, history_id, watch_expires_at) "
-            "VALUES (?, ?, ?, ?, ?) ON CONFLICT (ledger_id) DO UPDATE SET email = excluded.email, "
-            "label_id = excluded.label_id, history_id = COALESCE(excluded.history_id, gmail_connection.history_id), "
-            "watch_expires_at = COALESCE(excluded.watch_expires_at, gmail_connection.watch_expires_at)",
-            (ledger_id, email, label_id, history_id, iso(watch_expires_at)),
+            "INSERT INTO gmail_accounts (ledger_id, email, label_id, connected_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (ledger_id, email) DO UPDATE SET label_id = excluded.label_id, "
+            "connected_at = excluded.connected_at, last_error = NULL",
+            (ledger_id, email.lower(), label_id, iso(now)),
+        )
+
+    async def remove_gmail_account(self, ledger_id: str, email: str) -> bool:
+        return (
+            await self.db.execute(
+                "DELETE FROM gmail_accounts WHERE ledger_id = ? AND email = ?", (ledger_id, email.lower())
+            )
+            > 0
         )
 
     async def update_sync_state(
         self,
         ledger_id: str,
+        email: str,
         history_id: str | None,
         now: datetime,
         error: str | None = None,
         watch_expires_at: datetime | None = None,
     ) -> None:
         await self.db.execute(
-            "UPDATE gmail_connection SET history_id = COALESCE(?, history_id), last_sync_at = ?, last_error = ?, "
-            "watch_expires_at = COALESCE(?, watch_expires_at) WHERE ledger_id = ?",
-            (history_id, iso(now), error, iso(watch_expires_at), ledger_id),
+            "UPDATE gmail_accounts SET history_id = COALESCE(?, history_id), last_sync_at = ?, last_error = ?, "
+            "watch_expires_at = COALESCE(?, watch_expires_at) WHERE ledger_id = ? AND email = ?",
+            (history_id, iso(now), error, iso(watch_expires_at), ledger_id, email.lower()),
         )

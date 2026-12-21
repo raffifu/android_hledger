@@ -37,11 +37,23 @@ def token(claims, kid="k1", key=KEY):
 class FakeGoogle:
     def __init__(self):
         self.calls = []
+        self.auth = []
         self.mail = {"m1": fixture("qris"), "m2": fixture("transfer_own")}
         self.pushes = []
 
     async def request(self, method, url, headers=None, body=None):
         self.calls.append((method, url.split("?")[0]))
+        self.auth.append((url.split("?")[0], (headers or {}).get("authorization")))
+        if url.startswith("https://oauth2.googleapis.com/token") and "grant_type=authorization_code" in (body or ""):
+            code = body.split("code=")[1].split("&")[0]  # the code names the account in these tests
+            scope = "https://www.googleapis.com/auth/gmail.readonly"
+            return HttpResponse(200, json.dumps(
+                {"access_token": "at-" + code, "refresh_token": "rt-" + code, "expires_in": 3600, "scope": scope}).encode())
+        if url.endswith("/users/me/profile"):
+            who = (headers or {}).get("authorization", "").removeprefix("Bearer at-")
+            return HttpResponse(200, json.dumps({"emailAddress": who.capitalize() + "@Example.com"}).encode())
+        if url.endswith("/users/me/labels"):
+            return HttpResponse(200, json.dumps({"labels": [{"id": "Label_7", "name": "Jago"}]}).encode())
         if url == GOOGLE_JWKS:
             return HttpResponse(200, json.dumps({"keys": [JWK]}).encode(), {"cache-control": "public, max-age=3600"})
         if url.startswith("https://oauth2.googleapis.com/token"):
@@ -90,9 +102,9 @@ def push_headers(container, **extra):
     return {"authorization": "Bearer " + token(claims)}
 
 
-def connect_gmail(container):
-    asyncio.run(container.repo.save_gmail_connection("main", "owner@example.com", "Label_7", None, None))
-    asyncio.run(container.kv.put("gmail:refresh_token", "rt"))
+def connect_gmail(container, email="owner@example.com"):
+    asyncio.run(container.repo.save_gmail_account("main", email, "Label_7", NOW))
+    asyncio.run(container.kv.put(f"gmail:{email}:refresh_token", "rt"))
 
 
 def pair_owner(client, endpoint="https://ntfy.sh/upOwner123?up=1"):
@@ -232,3 +244,67 @@ def test_public_pages_need_no_token(env):
     assert home.status_code == 200 and "/privacy" in home.text
     privacy = client.get("/privacy")
     assert privacy.status_code == 200 and "read-only" in privacy.text
+
+
+def push_body(email):
+    data = base64.b64encode(json.dumps({"emailAddress": email, "historyId": "900"}).encode()).decode()
+    return {"message": {"data": data, "messageId": "1"}, "subscription": "projects/p/subscriptions/jago"}
+
+
+def connect_over_http(client, who):
+    start = client.get("/setup/google/start", params={"token": "admin-secret"}, follow_redirects=False)
+    state = start.headers["location"].split("state=")[1].split("&")[0]
+    return client.get("/setup/google/callback", params={"state": state, "code": who})
+
+
+def test_several_gmail_accounts(env):
+    client, container, google, kv = env
+    container.config.owner_emails = ["owner@example.com", "partner@example.com"]
+    pair_owner(client)
+
+    first = connect_over_http(client, "owner")
+    assert first.status_code == 200 and "owner@example.com" in first.text
+    second = connect_over_http(client, "partner")
+    assert second.status_code == 200 and "owner@example.com" in second.text and "partner@example.com" in second.text
+    # Each account keeps its own Google sign-in.
+    assert asyncio.run(kv.get("gmail:owner@example.com:refresh_token")) == "rt-owner"
+    assert asyncio.run(kv.get("gmail:partner@example.com:refresh_token")) == "rt-partner"
+
+    # Someone else's Google account is refused, and nothing of theirs is kept.
+    assert connect_over_http(client, "stranger").status_code == 403
+    assert asyncio.run(kv.get("gmail:stranger@example.com:refresh_token")) is None
+
+    admin = {"x-admin-token": "admin-secret"}
+    listed = client.get("/admin/gmail", headers=admin).json()
+    assert [a["email"] for a in listed] == ["owner@example.com", "partner@example.com"]
+    assert all("history_id" not in a for a in listed)
+
+    # A push for one account reads only that account's mail.
+    google.auth.clear()
+    google.mail["m3"] = fixture("card")
+    r = client.post("/pubsub/push", headers=push_headers(container), json=push_body("partner@example.com"))
+    assert r.status_code == 204
+    gmail_auth = {a for url, a in google.auth if "gmail.googleapis.com" in url}
+    assert gmail_auth == {"Bearer at-partner"}
+
+    # The cron and /admin/sync go through every account.
+    google.auth.clear()
+    out = client.post("/admin/sync", headers=admin).json()
+    assert set(out["accounts"]) == {"owner@example.com", "partner@example.com"}
+    assert {a for url, a in google.auth if "gmail.googleapis.com" in url} == {"Bearer at-owner", "Bearer at-partner"}
+
+    # Disconnecting one account forgets its sign-in and leaves the other.
+    assert client.delete("/admin/gmail/partner@example.com", headers={"x-admin-token": "nope"}).status_code == 403
+    assert client.delete("/admin/gmail/Partner@Example.com", headers=admin).status_code == 204
+    assert asyncio.run(kv.get("gmail:partner@example.com:refresh_token")) is None
+    assert [a["email"] for a in client.get("/admin/gmail", headers=admin).json()] == ["owner@example.com"]
+    assert client.delete("/admin/gmail/partner@example.com", headers=admin).status_code == 404
+
+
+def test_push_for_unknown_account_syncs_all(env):
+    client, container, google, kv = env
+    pair_owner(client)
+    connect_gmail(container)
+    r = client.post("/pubsub/push", headers=push_headers(container), json=push_body("nobody@example.com"))
+    assert r.status_code == 204
+    assert any("gmail.googleapis.com" in url for _, url in google.calls)

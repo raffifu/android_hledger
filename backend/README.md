@@ -100,7 +100,7 @@ uv run pywrangler login
 uv run pywrangler d1 create jago           # put the database_id in wrangler.toml
 uv run pywrangler kv namespace create KV   # put the id in wrangler.toml
 uv run pywrangler r2 bucket create jago-raw-mail
-uv run pywrangler d1 migrations apply jago --remote   # 0001 and 0002
+uv run pywrangler d1 migrations apply jago --remote   # 0001 to 0003
 ```
 
 Fill in the `[vars]` in `wrangler.toml`: `PUBLIC_URL`, `PUBSUB_TOPIC`,
@@ -113,7 +113,7 @@ digits are personal, so they go in as secrets too:
 ```sh
 uv run pywrangler secret put GOOGLE_CLIENT_SECRET
 openssl rand -hex 32 | tee /dev/tty | uv run pywrangler secret put ADMIN_TOKEN    # keep a copy somewhere safe
-uv run pywrangler secret put OWNER_EMAILS          # the Gmail address the Jago mails arrive at
+uv run pywrangler secret put OWNER_EMAILS          # the Gmail addresses allowed to connect, comma separated
 uv run pywrangler secret put OWNER_NAMES           # your name exactly as Jago prints it
 uv run pywrangler secret put OWNER_ACCOUNT_LAST4   # optional, comma separated
 uv run pywrangler deploy
@@ -125,14 +125,25 @@ This makes a new Worker called `jago-spending-tracker`. Your existing
 ### 3. Connect Gmail
 
 Open `https://<your worker>/setup/google/start?token=<ADMIN_TOKEN>` in a browser,
-pick the Gmail account in `OWNER_EMAILS`, go past the unverified-app warning and
-allow read-only access. The Worker stores the refresh token in KV, starts the
-Gmail watch and brings in the last 3 days of Jago mail, one mail every 2 minutes.
-It renews the watch by itself every day.
+pick a Gmail account listed in `OWNER_EMAILS`, go past the unverified-app warning and
+allow read-only access. The Worker keeps that account's refresh token in KV, starts its
+Gmail watch and brings in its last 3 days of Jago mail, one mail every 2 minutes.
+It renews each watch by itself every day.
 
-To pull in waiting mail sooner, call this a few times:
+To connect another Gmail account, for example a family member's own Jago mails, add
+its address to `OWNER_EMAILS` and open the same link again, picking that account
+(add `&email=<address>` to pre-select it). Each account needs the same Gmail label,
+and each has its own sign-in and watch; a push from Gmail reads only the account it
+came from, and the cron goes through all of them. If `OWNER_EMAILS` is empty, any
+Google account can be connected by whoever has the admin token. Put the account
+holders' names in `OWNER_NAMES` too, so transfers between you count as internal.
 
 ```sh
+# Which accounts are connected, when each last synced, and any error
+curl -H "X-Admin-Token: <ADMIN_TOKEN>" https://<your worker>/admin/gmail
+# Disconnect one (its sign-in is deleted from KV)
+curl -X DELETE -H "X-Admin-Token: <ADMIN_TOKEN>" https://<your worker>/admin/gmail/<address>
+# Pull in waiting mail sooner (call it a few times)
 curl -X POST -H "X-Admin-Token: <ADMIN_TOKEN>" https://<your worker>/admin/sync
 ```
 
