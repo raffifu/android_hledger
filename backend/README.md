@@ -56,8 +56,9 @@ first three show as buttons on the notification.
 
 ## Setup
 
-Each step below creates something in one of your accounts, so they're yours to
-run. Nothing has been deployed or created for you.
+Starting out? Follow [`SETUP.md`](SETUP.md): it goes step by step from the tools to
+the first notification, and lists what already exists in your Google Cloud and
+Cloudflare accounts. This section says how each piece is made, for a fresh start.
 
 You need: the Google account that gets the Jago mails, a Cloudflare account,
 [uv](https://docs.astral.sh/uv/), Node.js, Android Studio and, for reports,
