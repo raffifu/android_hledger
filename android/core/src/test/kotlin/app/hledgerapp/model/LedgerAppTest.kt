@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.eclipse.jgit.api.Git
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -47,8 +48,19 @@ class LedgerAppTest {
     @Test fun emptyFolderGetsMainJournal() {
         val dir = Files.createTempDirectory("empty").toFile()
         val app = LedgerApp(platform(), MemorySettingsStore(), scope)
-        assertEquals(listOf("main.journal"), app.journalCandidates(dir))
-        assertTrue(File(dir, "main.journal").isFile)
+        assertEquals(listOf("main.beancount"), app.journalCandidates(dir))
+        assertTrue(File(dir, "main.beancount").isFile)
+    }
+
+    @Test fun wizardStartsAnEmptyFolderThenRefuses() = runBlocking {
+        val dir = Files.createTempDirectory("empty").toFile()
+        val app = LedgerApp(platform(), MemorySettingsStore(AppSettings(source = JournalSource.Folder(dir.absolutePath))), scope)
+        app.journalCandidates(dir)
+        assertTrue(app.setupNeeded())
+        assertTrue(app.createStarter(SetupDraft()) is SetupResult.Created)
+        assertFalse(app.setupNeeded())
+        assertNull((app.health.value as Load.Ready).value.error)
+        assertEquals(SetupResult.NotEmpty, app.createStarter(SetupDraft()))
     }
 
     @Test fun gitModeClonesAddsAndPushes() = runBlocking {
@@ -56,8 +68,8 @@ class LedgerAppTest {
         Git.init().setBare(true).setDirectory(remote).setInitialBranch("main").call().close()
         val laptop = Files.createTempDirectory("laptop").toFile()
         Git.init().setDirectory(laptop).setInitialBranch("main").call().use { g ->
-            File(laptop, "main.journal").writeText(RealRledger.sample())
-            File(laptop, ".gitattributes").writeText("*.journal merge=union\n")
+            File(laptop, "main.beancount").writeText(RealRledger.sample())
+            File(laptop, ".gitattributes").writeText("*.beancount merge=union\n")
             g.add().addFilepattern(".").call()
             g.commit().setMessage("start").setAuthor("t", "t@x").setSign(false).call()
             g.remoteAdd().setName("origin").setUri(org.eclipse.jgit.transport.URIish(remote.toURI().toString())).call()
@@ -74,7 +86,7 @@ class LedgerAppTest {
         val done = m.phase.value as AddPhase.Done
         assertTrue(done.outcome.toString(), done.outcome.pushed)
         Git.open(laptop).use { g -> g.pull().setRemote("origin").setRemoteBranchName("main").call() }
-        assertTrue(File(laptop, "main.journal").readText().contains("LRT Jabodebek"))
+        assertTrue(File(laptop, "main.beancount").readText().contains("LRT Jabodebek"))
         assertEquals(0, app.sync.value.waiting)
     }
 }

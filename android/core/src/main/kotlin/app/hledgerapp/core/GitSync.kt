@@ -51,7 +51,7 @@ class GitSync(
     private val author: () -> GitAuthor,
     private val auth: () -> GitAuth?,
     private val isJournal: (String) -> Boolean = { p ->
-        p.endsWith(".journal") || p.endsWith(".hledger") || p.endsWith(".j") || p.endsWith(".ledger")
+        p.endsWith(".beancount") || p.endsWith(".bean")
     },
 ) {
     init { prepare }
@@ -84,6 +84,8 @@ class GitSync(
                 behind = count(w, remote, local)
             }
         }
+        // A remote with no branch yet (a new empty repository): everything we have is still to push.
+        if (local != null && remote == null) ahead = RevWalk(repo).use { w -> w.markStart(w.parseCommit(local)); w.count() }
         SyncState(ahead, behind, branch, local?.name)
     }
 
