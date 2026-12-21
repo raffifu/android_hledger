@@ -17,7 +17,7 @@ import java.nio.file.Files
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** The reminder's count and the widget's snapshot against real hledger, on a journal dated around today. */
+/** The reminder's count and the widget's snapshot against real rledger, on a journal dated around today. */
 class TodayAndSnapshotTest {
     @Before fun need() = RealRledger.assume()
 
@@ -26,33 +26,29 @@ class TodayAndSnapshotTest {
     private val today = LocalDate.now(zone)
 
     private fun journal(): String = """
-        decimal-mark ,
-        commodity Rp1.000,00
+        option "operating_currency" "IDR"
 
-        account assets            ; type: A
-        account assets:bank:jago:main
-        account assets:ewallet:gopay
-        account equity            ; type: E
-        account equity:opening-balances
-        account expenses          ; type: X
-        account expenses:food:eating-out
-        account expenses:food:groceries
+        2000-01-01 open Assets:Bank:Jago:Main
+        2000-01-01 open Assets:Ewallet:Gopay
+        2000-01-01 open Equity:Opening-Balances
+        2000-01-01 open Expenses:Food:Eating-Out
+        2000-01-01 open Expenses:Food:Groceries
 
-        ${today.withDayOfMonth(1).minusMonths(1)} * Opening balances
-            assets:bank:jago:main     Rp15.000.000
-            equity:opening-balances
+        ${today.withDayOfMonth(1).minusMonths(1)} * "Opening balances"
+          Assets:Bank:Jago:Main     15000000 IDR
+          Equity:Opening-Balances
 
-        ${today.minusDays(1)} * Superindo
-            expenses:food:groceries   Rp412.000
-            assets:bank:jago:main
+        ${today.minusDays(1)} * "Superindo" ""
+          Expenses:Food:Groceries   412000 IDR
+          Assets:Bank:Jago:Main
 
-        $today Kopi Kenangan
-            expenses:food:eating-out  Rp38.000
-            assets:ewallet:gopay
+        $today * "Kopi Kenangan" ""
+          Expenses:Food:Eating-Out  38000 IDR
+          Assets:Ewallet:Gopay
 
-        ${today.plusDays(3)} Planned
-            expenses:food:groceries   Rp10.000
-            assets:bank:jago:main
+        ${today.plusDays(3)} * "Planned"
+          Expenses:Food:Groceries   10000 IDR
+          Assets:Bank:Jago:Main
     """.trimIndent() + "\n"
 
     private fun app(text: String): LedgerApp {
@@ -63,17 +59,17 @@ class TodayAndSnapshotTest {
             override val zone: ZoneId = this@TodayAndSnapshotTest.zone
             override fun hasAllFilesAccess() = true
         }
-        return LedgerApp(p, MemorySettingsStore(AppSettings(source = JournalSource.Folder(j.parentFile.absolutePath))), scope)
+        return LedgerApp(p, MemorySettingsStore(AppSettings(source = JournalSource.Folder(j.parentFile.absolutePath), mainFile = j.name)), scope)
     }
 
-    @Ignore("task 3") @Test fun countsOnlyEntriesDatedToday() = runBlocking {
+    @Test fun countsOnlyEntriesDatedToday() = runBlocking {
         val a = app(journal())
         assertEquals(1, a.todayCount())
-        val empty = app(journal().replace("$today Kopi", "${today.minusDays(2)} Kopi"))
+        val empty = app(journal().replace("$today * \"Kopi", "${today.minusDays(2)} * \"Kopi"))
         assertEquals(0, empty.todayCount())
     }
 
-    @Ignore("task 3") @Test fun snapshotHasThisMonthsSpendingAndTheNewestPastEntry() = runBlocking {
+    @Test fun snapshotHasThisMonthsSpendingAndTheNewestPastEntry() = runBlocking {
         val a = app(journal())
         a.refresh(pull = false)
         val s = a.snapshot()

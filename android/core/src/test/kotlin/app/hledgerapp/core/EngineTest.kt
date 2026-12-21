@@ -72,58 +72,106 @@ class EngineTest {
         assertEquals(listOf("main.beancount"), j.parentFile.list()!!.toList())
     }
 
-    @Ignore("task 3") @Test fun transactionsAreNewestFirstAndFiltered() = runBlocking {
-        val e = RealRledger.engine(RealRledger.tempJournal())
-        val all = e.transactions("")
+    @Test fun transactionsAreNewestFirstWithPayeeNarrationAndPostings() = runBlocking {
+        val all = RealRledger.engine(RealRledger.tempJournal()).transactions("")
         assertEquals(listOf("Kopi Kenangan", "Superindo | weekly shop", "Salary", "Opening balances"), all.map { it.description })
+        val shop = all[1]
+        assertEquals(Status.Cleared, shop.status)
+        assertEquals(Status.Pending, all[0].status)
+        assertEquals(java.time.LocalDate.of(2026, 12, 19), shop.date)
+        assertEquals(listOf("shop" to "weekly"), shop.tags)
+        // rledger fills in the amount left blank in the journal.
+        assertEquals(listOf(BigDecimal("412000"), BigDecimal("-412000")), shop.postings.map { it.amounts.single().quantity })
+        assertEquals("IDR", shop.postings[0].amounts.single().commodity)
+        assertEquals(25, shop.start!!.line)
+        assertEquals(29, shop.end!!.line)
+        assertTrue(shop.start!!.file.endsWith("main.beancount"))
+    }
+
+    @Test fun transactionsFilterByDate() = runBlocking {
+        val e = RealRledger.engine(RealRledger.tempJournal())
+        assertEquals(listOf("Kopi Kenangan"), e.transactions("date:2026-12-20").map { it.description })
+        assertEquals(listOf("Kopi Kenangan", "Superindo | weekly shop"), e.transactions("date:2026-12-19..2026-12-21").map { it.description })
+        assertEquals(listOf("Salary", "Opening balances"), e.transactions("date:..2026-12-19").map { it.description })
+        assertEquals(2, e.transactions("date:2026-12-19..").size)
+    }
+
+    @Ignore("task 4") @Test fun transactionsAreFilteredByShortTerms() = runBlocking {
+        val e = RealRledger.engine(RealRledger.tempJournal())
         assertEquals(listOf("Superindo | weekly shop"), e.transactions("desc:superindo").map { it.description })
         assertEquals(listOf("Kopi Kenangan"), e.transactions("status:!").map { it.description })
         assertEquals(2, e.transactions("acct:food").size)
         assertEquals(2, e.transactions("amt:'>10000000'").size)
     }
 
-    @Ignore("task 3") @Test fun badQueriesComeBackAsQueryErrorsWithHledgersMessage() = runBlocking {
+    @Test fun badQueriesComeBackAsQueryErrors() = runBlocking {
         val e = RealRledger.engine(RealRledger.tempJournal())
         try { e.transactions("date:notadate"); fail() } catch (x: LedgerError.QueryInvalid) { assertTrue(x.message!!.isNotBlank()) }
         try { e.transactions("-f /etc/passwd"); fail() } catch (x: LedgerError.QueryInvalid) { assertEquals(QueryGuard.Reason.LooksLikeOption, x.reason) }
     }
 
-    @Ignore("task 3") @Test fun recapMatchesHledgersReports() = runBlocking {
+    @Test fun recapHasNetWorthBalanceSheetAndIncome() = runBlocking {
         val e = RealRledger.engine(RealRledger.tempJournal())
         val r = e.recap(Period.Custom(java.time.LocalDate.of(2026, 12, 1), java.time.LocalDate.of(2027, 1, 1)))
         assertEquals(BigDecimal("47550000"), r.netWorth.single().quantity)
+        assertEquals(listOf("Assets", "Liabilities", "Equity"), r.balanceSheet.subreports.map { it.title })
+        assertEquals(listOf("Revenues", "Expenses"), r.incomeStatement.subreports.map { it.title })
+        val assets = r.balanceSheet.subreports[0]
+        assertEquals(BigDecimal("47550000"), assets.total.single().quantity)
+        // Parent accounts carry the total of their children, as in a tree report.
+        assertEquals(BigDecimal("47088000"), assets.rows.first { it.account == "Assets:Bank" }.balance.single().quantity)
+        assertEquals(BigDecimal("14588000"), assets.rows.first { it.account == "Assets:Bank:Jago:Main" }.balance.single().quantity)
+        // Equity and revenue are shown with their normal sign, positive.
+        assertEquals(BigDecimal("35500000"), r.balanceSheet.subreports[2].total.single().quantity)
+        assertEquals(BigDecimal("12500000"), r.incomeStatement.subreports[0].total.single().quantity)
         assertEquals(BigDecimal("450000"), r.incomeStatement.subreports[1].total.single().quantity)
-        assertTrue(r.balanceSheet.subreports[0].rows.any { it.account == "assets:bank:jago:main" })
+        assertEquals(java.time.LocalDate.of(2026, 12, 1), r.incomeStatement.start)
+        val before = e.recap(Period.Custom(java.time.LocalDate.of(2026, 11, 1), java.time.LocalDate.of(2026, 12, 1)))
+        assertTrue(before.incomeStatement.subreports.all { it.rows.isEmpty() })
     }
 
-    @Ignore("task 3") @Test fun registerHasRunningBalance() = runBlocking {
-        val rows = RealRledger.engine(RealRledger.tempJournal()).register("assets:bank:jago:main", "")
+    @Test fun registerHasRunningBalance() = runBlocking {
+        val rows = RealRledger.engine(RealRledger.tempJournal()).register("Assets:Bank:Jago:Main", "")
         assertEquals(listOf("Superindo | weekly shop", "Opening balances"), rows.map { it.transaction.description })
         assertEquals(BigDecimal("14588000"), rows[0].balance.single().quantity)
+        assertEquals(BigDecimal("-412000"), rows[0].change.single().quantity)
+        assertEquals(listOf("Expenses:Food:Groceries"), rows[0].otherAccounts)
+        assertEquals(BigDecimal("15000000"), rows[1].balance.single().quantity)
     }
 
-    @Ignore("task 3") @Test fun journalErrorsCarryFileAndLine() = runBlocking {
-        val j = RealRledger.tempJournal(RealRledger.sample() + "\n2026-12-21 Broken\n    expenses:food:groceries  Rp10.000\n    assets:cash  = Rp1\n")
+    @Test fun registerOfAParentIncludesItsSubaccounts() = runBlocking {
+        val rows = RealRledger.engine(RealRledger.tempJournal()).register("Assets:Bank", "")
+        assertEquals(listOf("Superindo | weekly shop", "Salary", "Opening balances"), rows.map { it.transaction.description })
+        assertEquals(BigDecimal("35000000"), rows[2].change.single().quantity)
+        assertEquals(BigDecimal("47088000"), rows[0].balance.single().quantity)
+    }
+
+    @Test fun journalErrorsCarryFileAndLine() = runBlocking {
+        val j = RealRledger.tempJournal(RealRledger.sample() + "\n2026-13-01 * \"Bad date\"\n  Expenses:Food:Groceries  10000 IDR\n  Assets:Cash\n")
         val e = RealRledger.engine(j)
         val h = e.health()
         assertNotNull(h.error)
-        assertTrue(h.error!!.file!!.endsWith("main.journal"))
+        assertTrue(h.error!!.file!!.endsWith("main.beancount"))
         try { e.transactions(""); fail() } catch (x: LedgerError.JournalInvalid) { assertNotNull(x.line) }
     }
 
-    @Ignore("task 3") @Test fun accountsAndPayees() = runBlocking {
+    @Test fun accountsAndPayees() = runBlocking {
         val e = RealRledger.engine(RealRledger.tempJournal())
-        assertEquals(AccountType.Expense, e.accounts().first { it.name == "expenses:food:groceries" }.type)
-        assertTrue(e.payees().contains("Superindo"))
+        val accounts = e.accounts()
+        assertEquals(10, accounts.size)
+        assertEquals(AccountType.Expense, accounts.first { it.name == "Expenses:Food:Groceries" }.type)
+        assertEquals(AccountType.Revenue, accounts.first { it.name == "Income:Salary" }.type)
+        assertEquals(AccountType.Liability, accounts.first { it.name == "Liabilities:CreditCard:BCA" }.type)
+        assertEquals(listOf("Kopi Kenangan", "Superindo"), e.payees())
     }
 
-    @Ignore("task 3") @Test fun cacheIsClearedWhenTheJournalChanges() = runBlocking {
+    @Test fun cacheIsClearedWhenTheJournalChanges() = runBlocking {
         val j = RealRledger.tempJournal()
         val e = RealRledger.engine(j)
         e.health()
         assertEquals(4, e.transactions("").size)
         Thread.sleep(1100)
-        j.appendText("\n2026-12-20 Extra\n    expenses:food:groceries  Rp1.000\n    assets:cash\n")
+        j.appendText("\n2026-12-20 * \"Extra\"\n  Expenses:Food:Groceries  1000 IDR\n  Assets:Cash\n")
         assertEquals(5, e.transactions("").size)
     }
 }

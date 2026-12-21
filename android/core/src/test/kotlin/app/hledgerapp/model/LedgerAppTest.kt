@@ -29,7 +29,7 @@ class LedgerAppTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    @Ignore("task 3") @Test fun folderModeReadsAndAdds() = runBlocking {
+    @Ignore("task 5: adds an entry, needs the beancount writer") @Test fun folderModeReadsAndAdds() = runBlocking {
         val j = RealRledger.tempJournal()
         val app = LedgerApp(platform(), MemorySettingsStore(AppSettings(source = JournalSource.Folder(j.parentFile.absolutePath))), scope)
         app.refresh()
@@ -51,7 +51,7 @@ class LedgerAppTest {
         assertTrue(File(dir, "main.journal").isFile)
     }
 
-    @Ignore("task 3") @Test fun gitModeClonesAddsAndPushes() = runBlocking {
+    @Ignore("task 5: adds an entry, needs the beancount writer") @Test fun gitModeClonesAddsAndPushes() = runBlocking {
         val remote = Files.createTempDirectory("remote").toFile()
         Git.init().setBare(true).setDirectory(remote).setInitialBranch("main").call().close()
         val laptop = Files.createTempDirectory("laptop").toFile()

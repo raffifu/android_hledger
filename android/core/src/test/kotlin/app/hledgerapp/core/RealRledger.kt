@@ -21,3 +21,13 @@ object RealRledger {
     fun engine(journal: File): LocalLedgerEngine =
         LocalLedgerEngine(ProcessLedgerRunner(binary!!, journal.parentFile, zone = { ZoneId.of("Asia/Jakarta") }), { journal })
 }
+
+/** rledger output recorded on fixtures/sample.beancount with the engine's queries, for tests that don't run rledger. */
+object Recorded {
+    fun text(name: String): String = Recorded::class.java.getResource("/fixtures/$name")!!.readText()
+    /** Newest first, as the engine returns them. */
+    val transactions: List<Transaction> get() = BqlJson.transactions(text("entries.json"), text("postings.json")).asReversed()
+    /** December 2026, balances as of 2026-12-20. */
+    val recap: Recap get() = BqlJson.recap(text("recap.json"), java.time.LocalDate.of(2026, 12, 1), java.time.LocalDate.of(2027, 1, 1))
+    val accounts: List<AccountInfo> get() = BqlJson.accounts(text("accounts.json"))
+}

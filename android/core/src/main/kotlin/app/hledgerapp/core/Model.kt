@@ -111,10 +111,11 @@ sealed interface Period {
     /** start inclusive, end exclusive, as hledger's date:START..END */
     data class Custom(val start: LocalDate, val end: LocalDate) : Period
 
-    fun args(): List<String> = when (this) {
-        ThisMonth -> listOf("-p", "thismonth")
-        ThisYear -> listOf("-p", "thisyear")
-        AllTime -> emptyList()
-        is Custom -> listOf("-b", start.toString(), "-e", end.toString())
+    /** The period as a BQL condition on a posting's or entry's date. today() is rledger's, in the runner's time zone. */
+    fun bql(): String = when (this) {
+        ThisMonth -> "year(date) = year(today()) AND month(date) = month(today())"
+        ThisYear -> "year(date) = year(today())"
+        AllTime -> "TRUE"
+        is Custom -> "date >= $start AND date < $end"
     }
 }
