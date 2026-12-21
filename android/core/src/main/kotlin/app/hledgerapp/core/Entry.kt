@@ -27,12 +27,18 @@ object JournalWriter {
 
     private val badAccount = Regex("""\s|[;"]""")
 
+    /** A name that can't be written as an account: whitespace, `;` or `"`. One rule for postings and for declare. */
+    fun badAccountName(name: String): Boolean = badAccount.containsMatchIn(name.trim())
+
+    /** Metadata keys as beancount reads them (lower case start); any other key is left out of the entry. */
+    val META_KEY = Regex("[a-z][A-Za-z0-9_-]*")
+
     fun problems(d: EntryDraft): List<DraftProblem> {
         val out = ArrayList<DraftProblem>()
         val ps = d.postings.filter { it.account.isNotBlank() || it.amount != null }
         if (ps.size < 2) out += DraftProblem.TooFewPostings
         if (ps.any { it.account.isBlank() }) out += DraftProblem.MissingAccount
-        if (ps.any { it.account.isNotBlank() && badAccount.containsMatchIn(it.account.trim()) }) out += DraftProblem.BadAccountName
+        if (ps.any { it.account.isNotBlank() && badAccountName(it.account) }) out += DraftProblem.BadAccountName
         if (ps.none { it.amount != null && !it.amount.isZero }) out += DraftProblem.NoAmount
         if (ps.count { it.amount == null } > 1) out += DraftProblem.TooManyBlanks
         if (ps.size == 2 && ps[0].account.trim() == ps[1].account.trim() && ps[0].account.isNotBlank()) out += DraftProblem.SameAccount
@@ -58,7 +64,7 @@ object JournalWriter {
         }
         val ps = d.postings.filter { it.account.isNotBlank() }.map { it.copy(account = account(it.account)) }
         val width = (ps.maxOfOrNull { it.account.length } ?: 0) + 2
-        val meta = d.meta.map { (k, v) -> "  $k: ${string(v)}" }
+        val meta = d.meta.filter { (k, _) -> META_KEY.matches(k) }.map { (k, v) -> "  $k: ${string(v)}" }
         val lines = ps.map { p ->
             val acct = p.account
             if (p.amount == null) "  $acct" else "  " + acct.padEnd(width) + AmountFormat.journal(p.amount)

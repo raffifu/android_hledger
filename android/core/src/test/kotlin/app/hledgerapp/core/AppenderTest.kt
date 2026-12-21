@@ -45,6 +45,19 @@ class AppenderTest {
         assertEquals(listOf("main.beancount"), j.parentFile.listFiles()!!.map { it.name })
     }
 
+    @Test fun declareRefusesANameWithASpace() = runBlocking {
+        val j = RealRledger.tempJournal()
+        val before = j.readText()
+        val r = appender(j, RealRledger.engine(j)).declare(listOf("Expenses:Foo Bar"))
+        assertEquals(AppendResult.Incomplete(listOf(DraftProblem.BadAccountName)), r)
+        assertEquals(before, j.readText())
+    }
+
+    @Test fun badMetadataKeysAreLeftOutOfTheEntry() {
+        val d = draft("Expenses:Food:Eating-Out" to idr(1), "Assets:Cash" to null).copy(meta = listOf("jago" to "T1", "Bad Key" to "x", "a:b" to "y", "Up" to "z"))
+        assertEquals("2026-12-20 * \"Kopi Kenangan\" \"\"\n  jago: \"T1\"\n", JournalWriter.render(d).substringBefore("  Expenses"))
+    }
+
     @Test fun unbalancedEntriesAreRefused() = runBlocking {
         val j = RealRledger.tempJournal()
         val r = appender(j, RealRledger.engine(j)).append(draft("Expenses:Food:Eating-Out" to idr(45000), "Assets:Ewallet:Gopay" to idr(-40000)))

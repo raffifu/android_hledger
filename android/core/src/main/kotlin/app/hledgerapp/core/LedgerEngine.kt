@@ -282,7 +282,7 @@ class LocalLedgerEngine(
     }
 
     override suspend fun withMeta(key: String): List<Transaction> {
-        require(key.matches(Regex("[a-z][A-Za-z0-9_-]*"))) { "bad metadata key $key" }
+        require(JournalWriter.META_KEY.matches(key)) { "bad metadata key $key" }
         return transactionsWhere("entry_meta('$key') IS NOT NULL").asReversed()
     }
 
