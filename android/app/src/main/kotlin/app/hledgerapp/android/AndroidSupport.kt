@@ -20,7 +20,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 class AndroidPlatform(private val context: Context) : Platform {
     /** Unpacked by Android at install time because the manifest sets extractNativeLibs. */
-    override val hledgerBinary: File get() = File(context.applicationInfo.nativeLibraryDir, "libhledger.so")
+    override val hledgerBinary: File get() = File(context.applicationInfo.nativeLibraryDir, "librledger.so")
     override val filesDir: File get() = context.filesDir
     override val zone: ZoneId get() = ZoneId.systemDefault()
     override fun hasAllFilesAccess(): Boolean = Environment.isExternalStorageManager()

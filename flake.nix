@@ -1,5 +1,5 @@
 {
-  description = "Ledger: an Android app that runs hledger 2.0 on the phone";
+  description = "Ledger: an Android app that runs rustledger (beancount) on the phone";
 
   # nixpkgs-unstable of 2026-12-17 (rev 1e69be93f906), the same snapshot the app was built and tested with.
   inputs.nixpkgs.url = "https://releases.nixos.org/nixpkgs/nixpkgs-27.05pre1144026.1e69be93f906/nixexprs.tar.zst";
@@ -9,11 +9,8 @@
     let
       # Google ships the Android build tools for x86_64 Linux, so that's where the APK is built.
       system = "x86_64-linux";
-      hledger2 = import ./nix/hledger-2.nix;
-
       pkgs = import nixpkgs {
         inherit system;
-        overlays = [ hledger2 ];
         config = {
           # The Android SDK is unfree. Building with this flake accepts the Android SDK license,
           # as Android Studio's setup would ask you to.
@@ -22,22 +19,18 @@
         };
       };
 
-      hl = pkgs.haskell.lib.compose;
+      # rustledger for this computer: the test oracle for the app's core.
+      rustledger = pkgs.callPackage ./nix/rustledger.nix { target = "x86_64-unknown-linux-musl"; };
 
-      # hledger 2.0 for this computer: the test oracle for the app's core.
-      hledger = hl.justStaticExecutables pkgs.haskellPackages.hledger;
-
-      # hledger 2.0 for the phone: aarch64, statically linked against musl, so it needs nothing from
-      # Android. GHC is cross-compiled from source the first time (about an hour or two, then cached).
-      cross = pkgs.pkgsCross.aarch64-multiplatform-musl.pkgsStatic;
-      hledgerAarch64 = hl.justStaticExecutables cross.haskellPackages.hledger;
+      # rustledger for the phone: aarch64, statically linked against musl, so it needs nothing from Android.
+      rustledgerAarch64 = pkgs.callPackage ./nix/rustledger.nix { target = "aarch64-unknown-linux-musl"; };
 
       # The same, as one file with its checksum, ready for the APK.
-      hledgerAndroid = pkgs.runCommand "hledger-android-arm64" { } ''
+      rustledgerAndroid = pkgs.runCommand "rustledger-android-arm64" { } ''
         mkdir -p $out
-        cp ${hledgerAarch64}/bin/hledger $out/libhledger.so
-        chmod 755 $out/libhledger.so
-        sha256sum $out/libhledger.so | cut -d' ' -f1 > $out/libhledger.so.sha256
+        cp ${rustledgerAarch64}/bin/rledger $out/librledger.so
+        chmod 755 $out/librledger.so
+        sha256sum $out/librledger.so | cut -d' ' -f1 > $out/librledger.so.sha256
       '';
 
       # Keep these in line with android/app/build.gradle.kts (compileSdk) and AGP 8.12's build tools.
@@ -59,7 +52,7 @@
         JAVA_HOME = jdk.home;
         # Gradle downloads its own aapt2, which can't run on NixOS. Use the Nix SDK's.
         GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${androidHome}/build-tools/${buildToolsVersion}/aapt2";
-        HLEDGER_TEST_BINARY = "${hledger}/bin/hledger";
+        RLEDGER_TEST_BINARY = "${rustledger}/bin/rledger";
       };
 
       findRoot = ''
@@ -79,11 +72,11 @@
           export JAVA_HOME=${env.JAVA_HOME}
           export GRADLE_OPTS="${env.GRADLE_OPTS}"
           ${findRoot}
-          # Set HLEDGER_ANDROID_BINARY to use an arm64 hledger you built elsewhere.
-          bin="''${HLEDGER_ANDROID_BINARY:-${hledgerAndroid}/libhledger.so}"
+          # Set RLEDGER_ANDROID_BINARY to use an arm64 rledger you built elsewhere.
+          bin="''${RLEDGER_ANDROID_BINARY:-${rustledgerAndroid}/librledger.so}"
           sha="$(sha256sum "$bin" | cut -d' ' -f1)"
           cd "$root/android"
-          ./gradlew assembleDebug -Phledger.binary="$bin" -Phledger.sha256="$sha" "$@"
+          ./gradlew assembleDebug -Prledger.binary="$bin" -Prledger.sha256="$sha" "$@"
           echo
           echo "APK: $root/android/app/build/outputs/apk/debug/app-debug.apk"
         '';
@@ -96,7 +89,7 @@
           export JAVA_HOME=${env.JAVA_HOME}
           ${findRoot}
           cd "$root/android"
-          ./gradlew -PcoreOnly=true :core:test -Phledger.test.binary=${hledger}/bin/hledger "$@"
+          ./gradlew -PcoreOnly=true :core:test -Prledger.test.binary=${rustledger}/bin/rledger "$@"
         '';
       };
 
@@ -108,24 +101,24 @@
     in
     {
       packages.${system} = {
-        inherit hledger hledgerAarch64 hledgerAndroid;
-        default = hledgerAndroid;
+        inherit rustledger rustledgerAarch64 rustledgerAndroid;
+        default = rustledgerAndroid;
       };
 
       apps.${system} = {
-        # nix run .#apk builds the debug APK, with hledger for arm64 inside it.
+        # nix run .#apk builds the debug APK, with rledger for arm64 inside it.
         apk = app apkScript "Build the debug APK";
-        # nix run .#test runs the core's tests against real hledger 2.0.
-        test = app testScript "Run the core tests against hledger 2.0";
+        # nix run .#test runs the core's tests against the real rledger.
+        test = app testScript "Run the core tests against rustledger";
         default = app apkScript "Build the debug APK";
       };
 
       devShells.${system}.default = pkgs.mkShell (
         env
         // {
-          packages = [ android.androidsdk jdk pkgs.git hledger ];
+          packages = [ android.androidsdk jdk pkgs.git rustledger ];
           shellHook = ''
-            echo "Android SDK ${platformVersion}, JDK 17 and hledger 2.0 ready."
+            echo "Android SDK ${platformVersion}, JDK 17 and rustledger ${rustledger.version} ready."
             echo "Tests: cd android && ./gradlew -PcoreOnly=true :core:test"
             echo "APK:   nix run .#apk"
           '';
