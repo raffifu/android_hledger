@@ -62,17 +62,19 @@ import java.time.LocalDate
 
 @Composable
 private fun Group(title: String, content: @Composable () -> Unit) {
-    Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp, bottom = 8.dp).semantics { heading() })
-    Surface(color = Ledger.colors.s1, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { content() }
+    Surface(color = Ledger.colors.s1, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+            Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, color = Ledger.colors.primary, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp).semantics { heading() })
+            content()
+        }
     }
 }
 
 @Composable
 private fun Line(label: String, sub: String? = null, value: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(label)
+            Text(label, style = MaterialTheme.typography.bodyLarge)
             if (sub != null) Text(sub, color = Ledger.colors.fg2, style = MaterialTheme.typography.bodySmall)
         }
         value()
@@ -95,12 +97,12 @@ fun SettingsScreen(app: LedgerApp, nav: Navigator) {
     val h = health.valueOrLast()
     val today = LocalDate.now(ui.zone)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BackHeader(s.settings, onBack = { nav.pop() })
         // Sync and check status, as in the mockup
         val err = h?.error
         val problem = sync.problem
-        Surface(color = if (err != null) c.errorContainer else if (problem != null) c.pendingContainer else c.okContainer, shape = RoundedCornerShape(18.dp)) {
+        Surface(color = if (err != null) c.errorContainer else if (problem != null) c.pendingContainer else c.okContainer, shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (err == null && problem == null) Icons.Filled.CheckCircle else Icons.Filled.Warning, contentDescription = null,
@@ -134,10 +136,6 @@ fun SettingsScreen(app: LedgerApp, nav: Navigator) {
             }
         }
 
-        Group(s.whereHledgerRuns) {
-            Line(s.onThisPhone, s.onThisPhoneSub) { RadioButton(selected = true, onClick = null) }
-        }
-
         Group(s.journal) {
             val src = settings.source
             Line(s.source, when (src) {
@@ -156,8 +154,6 @@ fun SettingsScreen(app: LedgerApp, nav: Navigator) {
                     h.files.forEach { Mono(it.substringAfterLast('/')) }
                 }
             }
-            HorizontalDivider(color = c.outline)
-            Line(s.strictCheck, s.strictCheckSub) { Text(s.on, color = c.fg2) }
             if (settings.source is JournalSource.GitRepo) {
                 HorizontalDivider(color = c.outline)
                 Line(s.gitAuthor, settings.gitAuthorName + " <" + settings.gitAuthorEmail + ">") { LinkButton(s.change) { editAuthor = true } }
@@ -204,11 +200,11 @@ fun SettingsScreen(app: LedgerApp, nav: Navigator) {
                 }
             }
             val (commodity, _) = app.defaultCommodity()
-            Line(s.mainCurrency, s.mainCurrencySub) { Text(commodity + " · " + AmountFormat.format(Amount(commodity, BigDecimal("1234567"))), style = Ledger.numberStyle) }
+            Line(s.mainCurrency, commodity + " · " + AmountFormat.format(Amount(commodity, BigDecimal("1234567"))))
         }
 
         Group(s.about) {
-            Line("hledger", (h?.version ?: "?") + ", " + s.builtIn)
+            Line(s.engine, "rledger " + (h?.version ?: "?") + ", " + s.builtIn)
             HorizontalDivider(color = c.outline)
             Line(s.forget, s.forgetSub) { LinkButton(s.clear) { confirmForget = true } }
         }
