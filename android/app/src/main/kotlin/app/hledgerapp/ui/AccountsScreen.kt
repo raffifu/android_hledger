@@ -18,12 +18,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -85,6 +87,12 @@ fun ScreenHeader(title: String, trailing: @Composable () -> Unit = {}) {
     }
 }
 
+/** The gear at the top right of each tab screen: Settings opens on top of the tab. */
+@Composable
+fun SettingsButton(nav: Navigator) {
+    IconButton(onClick = { nav.push(Route.Settings) }) { Icon(Icons.Outlined.Settings, contentDescription = Ledger.strings.settings) }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountsScreen(app: LedgerApp, model: AccountsModel, nav: Navigator) {
@@ -106,7 +114,7 @@ fun AccountsScreen(app: LedgerApp, model: AccountsModel, nav: Navigator) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp)) {
             item {
-                ScreenHeader(s.accounts) { SyncBadge(app) { nav.tab(Route.Settings) } }
+                ScreenHeader(s.accounts) { SyncBadge(app) { nav.push(Route.Settings) }; SettingsButton(nav) }
             }
             if (journalError != null) item {
                 Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
