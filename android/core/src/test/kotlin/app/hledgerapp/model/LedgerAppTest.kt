@@ -29,7 +29,7 @@ class LedgerAppTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    @Ignore("task 3") @Test fun folderModeReadsAndAdds() = runBlocking {
+    @Test fun folderModeReadsAndAdds() = runBlocking {
         val j = RealRledger.tempJournal()
         val app = LedgerApp(platform(), MemorySettingsStore(AppSettings(source = JournalSource.Folder(j.parentFile.absolutePath), mainFile = j.name)), scope)
         app.refresh()
@@ -51,7 +51,7 @@ class LedgerAppTest {
         assertTrue(File(dir, "main.journal").isFile)
     }
 
-    @Ignore("task 3") @Test fun gitModeClonesAddsAndPushes() = runBlocking {
+    @Test fun gitModeClonesAddsAndPushes() = runBlocking {
         val remote = Files.createTempDirectory("remote").toFile()
         Git.init().setBare(true).setDirectory(remote).setInitialBranch("main").call().close()
         val laptop = Files.createTempDirectory("laptop").toFile()
@@ -68,7 +68,7 @@ class LedgerAppTest {
         app.updateSettings { it.copy(source = JournalSource.GitRepo(remote.toURI().toString())) }
         app.refresh()
         val m = AddModel(app, scope)
-        m.edit { it.copy(amount = "12500", category = "expenses:transport:train", account = "assets:ewallet:gopay", description = "LRT Jabodebek") }
+        m.edit { it.copy(amount = "12500", category = "Expenses:Transport:Train", account = "Assets:Ewallet:Gopay", description = "LRT Jabodebek") }
         m.save()
         repeat(150) { if (m.phase.value is AddPhase.Done || m.error.value != null) return@repeat; Thread.sleep(100) }
         val done = m.phase.value as AddPhase.Done

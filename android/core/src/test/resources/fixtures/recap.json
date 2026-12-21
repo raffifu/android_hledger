@@ -1,0 +1,107 @@
+{
+  "columns": [
+    "account",
+    "total"
+  ],
+  "row_count": 7,
+  "rows": [
+    [
+      "Assets:Bank:Jago:Main",
+      {
+        "positions": [
+          {
+            "cost": null,
+            "units": {
+              "currency": "IDR",
+              "number": "14588000"
+            }
+          }
+        ]
+      }
+    ],
+    [
+      "Assets:Bank:BCA",
+      {
+        "positions": [
+          {
+            "cost": null,
+            "units": {
+              "currency": "IDR",
+              "number": "32500000"
+            }
+          }
+        ]
+      }
+    ],
+    [
+      "Assets:Ewallet:Gopay",
+      {
+        "positions": [
+          {
+            "cost": null,
+            "units": {
+              "currency": "IDR",
+              "number": "462000"
+            }
+          }
+        ]
+      }
+    ],
+    [
+      "Equity:Opening-Balances",
+      {
+        "positions": [
+          {
+            "cost": null,
+            "units": {
+              "currency": "IDR",
+              "number": "-35500000"
+            }
+          }
+        ]
+      }
+    ],
+    [
+      "Income:Salary",
+      {
+        "positions": [
+          {
+            "cost": null,
+            "units": {
+              "currency": "IDR",
+              "number": "-12500000"
+            }
+          }
+        ]
+      }
+    ],
+    [
+      "Expenses:Food:Groceries",
+      {
+        "positions": [
+          {
+            "cost": null,
+            "units": {
+              "currency": "IDR",
+              "number": "412000"
+            }
+          }
+        ]
+      }
+    ],
+    [
+      "Expenses:Food:Eating-Out",
+      {
+        "positions": [
+          {
+            "cost": null,
+            "units": {
+              "currency": "IDR",
+              "number": "38000"
+            }
+          }
+        ]
+      }
+    ]
+  ]
+}

@@ -52,8 +52,6 @@ interface LedgerEngine {
     suspend fun payees(): List<String>
     /** Runs `rledger check` on [journal] (which may be a candidate file) and returns the error, if any. Beancount is always strict. */
     suspend fun check(journal: File): LedgerError.JournalInvalid?
-    /** Reads [journal] with `print`, for verifying a candidate after writing it. */
-    suspend fun printFile(journal: File, query: List<String> = emptyList()): List<Transaction>
     /** Forget cached answers, for example after a sync. */
     fun invalidate()
 }
@@ -66,7 +64,7 @@ object HledgerErrors {
             .trim()
 }
 
-/** Reads `rledger check -f json` and `rledger query -f json` output that health and check need. */
+/** Reads `rledger check -f json` output. */
 object RledgerJson {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -82,10 +80,6 @@ object RledgerJson {
             first["line"]?.jsonPrimitive?.intOrNull,
         )
     }
-
-    /** The first column of every row, for one-column queries. */
-    fun column(stdout: String): List<String> =
-        json.parseToJsonElement(stdout).jsonObject["rows"]!!.jsonArray.mapNotNull { it.jsonArray[0].jsonPrimitive.contentOrNull }
 }
 
 /**
@@ -108,9 +102,10 @@ class LocalLedgerEngine(
     /** The binary never changes while the app runs, so `--version` runs once. */
     private var cachedVersion: String? = null
 
-    private fun base(file: File = journal()) = listOf("--no-conf", "-f", file.absolutePath)
+    /** Runs a BQL query on [file] with JSON output. `-q` keeps validation errors out of stderr; check reports them. */
+    private fun queryArgs(bql: String, file: File = journal()) = listOf("query", "-q", "-f", "json", file.absolutePath, bql)
 
-    /** Change times and sizes of every file hledger reads; any change clears the cache. */
+    /** Change times and sizes of every file rledger reads; any change clears the cache. */
     private fun stamp(): String {
         val files = knownFiles.ifEmpty { listOf(journal()) }
         return files.joinToString("|") { "${it.absolutePath}:${it.lastModified()}:${it.length()}" } + "|" + journal().absolutePath
@@ -140,21 +135,22 @@ class LocalLedgerEngine(
         if (interruptible) runInterruptible(Dispatchers.IO) { block() } else withContext(Dispatchers.IO) { block() }
     }
 
-    /** hledger's JSON can be the whole journal; reading it on the main thread would freeze the screen. */
+    /** rledger's JSON can be the whole journal; reading it on the main thread would freeze the screen. */
     private suspend fun <T> parse(f: () -> T): T = withContext(Dispatchers.Default) { f() }
 
-    /** Runs a read command, from the cache when nothing changed. Errors are sorted into journal or query problems. */
-    private suspend fun read(args: List<String>, queryCommand: Boolean = true): String {
+    /** Runs a BQL query, from the cache when nothing changed. Errors are sorted into journal or query problems. */
+    private suspend fun read(bql: String, queryCommand: Boolean = true): String {
         val key = stamp()
+        val args = queryArgs(bql)
         cacheLock.withLock {
             if (cacheKey != key) { cache.clear(); cacheKey = key }
             cache[args]?.let { return it }
         }
-        val r = exec(base() + args, interruptible = true)
+        val r = exec(args, interruptible = true)
         if (r.exitCode != 0) {
             val h = health()
             h.error?.let { throw it }
-            val msg = HledgerErrors.clean(r.stderr).ifEmpty { "hledger exited with code ${r.exitCode}" }
+            val msg = HledgerErrors.clean(r.stderr).ifEmpty { "rledger exited with code ${r.exitCode}" }
             throw if (queryCommand) LedgerError.QueryInvalid(msg) else LedgerError.Failed(msg)
         }
         cacheLock.withLock { if (cacheKey == key) cache[args] = r.stdout }
@@ -181,7 +177,7 @@ class LocalLedgerEngine(
         // files first: it tells us which files to watch.
         // shortcut: an included file with no entries (only options or comments) is not listed; fine for change watching.
         val filesRun = exec(listOf("query", "-q", "-f", "json", journal().absolutePath, "SELECT DISTINCT filename FROM #entries"))
-        val files = (listOf(journal().absolutePath) + if (filesRun.exitCode == 0) RledgerJson.column(filesRun.stdout) else emptyList()).distinct()
+        val files = (listOf(journal().absolutePath) + if (filesRun.exitCode == 0) BqlJson.column(filesRun.stdout) else emptyList()).distinct()
         knownFiles = files.map { File(it) }
         val key = stamp()
         healthCache?.let { (k, h) -> if (k == key) return h }
@@ -204,33 +200,69 @@ class LocalLedgerEngine(
         )
     }
 
-    override suspend fun recap(period: Period): Recap = coroutineScope {
-        // Balances as of today: postings dated after today are left out.
-        val asOfToday = listOf("-e", "tomorrow")
-        val tree = listOf("--tree", "--no-elide", "-O", "json")
-        val bs = async { read(listOf("bs") + asOfToday + listOf("-O", "json"), false).let { parse { HledgerJson.compound(it) } } }
-        val bse = async { read(listOf("bse") + asOfToday + tree, false).let { parse { HledgerJson.compound(it) } } }
-        val inc = async { read(listOf("is") + period.args() + tree, false).let { parse { HledgerJson.compound(it) } } }
-        Recap(netWorth = bs.await().total, balanceSheet = bse.await(), incomeStatement = inc.await())
+    /** The search as a BQL condition on entries, or null for everything. */
+    // shortcut: only date: terms become BQL; task 4 translates the other short terms and passes raw where clauses.
+    private fun condition(terms: List<String>): String? =
+        terms.map { t -> dateCondition(t) ?: throw LedgerError.QueryInvalid("searching by \"$t\" doesn't work yet: only date: terms do") }
+            .joinToString(" AND ").ifEmpty { null }
+
+    private fun dateCondition(term: String): String? {
+        if (!term.startsWith("date:")) return null
+        val v = term.removePrefix("date:")
+        fun d(s: String) = runCatching { java.time.LocalDate.parse(s) }.getOrNull()
+            ?: throw LedgerError.QueryInvalid("\"$s\" in \"$term\" isn't a date like 2026-12-21")
+        return when {
+            v == "today" -> "date = today()"
+            v == "thismonth" -> Period.ThisMonth.bql()
+            v == "thisyear" -> Period.ThisYear.bql()
+            ".." in v -> {
+                val (from, to) = v.split("..", limit = 2)
+                listOfNotNull(from.ifEmpty { null }?.let { "date >= ${d(it)}" }, to.ifEmpty { null }?.let { "date < ${d(it)}" })
+                    .joinToString(" AND ").ifEmpty { "TRUE" }
+            }
+            else -> "date = ${d(v)}"
+        }
     }
 
-    override suspend fun transactions(query: String): List<Transaction> =
-        read(listOf("print", "-O", "json") + terms(query)).let { parse { HledgerJson.transactions(it).asReversed() } }
+    private fun entriesBql(cond: String?) =
+        "SELECT id, date, flag, payee, narration, tags, filename, lineno, meta FROM #entries WHERE type = 'transaction'" +
+            (cond?.let { " AND ($it)" } ?: "")
+
+    private fun postingsBql(cond: String?) = "SELECT id, account, position, lineno" + (cond?.let { " FROM $it" } ?: "")
+
+    /** Whole transactions matching [cond], in ledger order: headers and postings in two queries run side by side. */
+    private suspend fun transactionsWhere(cond: String?): List<Transaction> = coroutineScope {
+        val entries = async { read(entriesBql(cond)) }
+        val postings = async { read(postingsBql(cond)) }
+        val (e, p) = entries.await() to postings.await()
+        parse { BqlJson.transactions(e, p) }
+    }
+
+    override suspend fun recap(period: Period): Recap {
+        // Balance sheet accounts as of today; income and expenses for the period. One query for both.
+        val bql = "SELECT account, sum(position) AS total WHERE " +
+            "(account ~ '^(Assets|Liabilities|Equity)(:|$)' AND date <= today()) OR " +
+            "(account ~ '^(Income|Expenses)(:|$)' AND (${period.bql()})) GROUP BY account"
+        val custom = period as? Period.Custom
+        return read(bql, false).let { parse { BqlJson.recap(it, custom?.start, custom?.end) } }
+    }
+
+    override suspend fun transactions(query: String): List<Transaction> = transactionsWhere(condition(terms(query))).asReversed()
 
     override suspend fun register(account: String, query: String): List<RegisterRow> {
-        // aregister takes the first account matching the pattern, and includes its subaccounts.
-        val acct = "^" + QueryBuilder.escapeRegex(account) + "$"
-        return read(listOf("aregister", acct, "-O", "json") + terms(query)).let { parse { HledgerJson.register(it).asReversed() } }
+        // The account and its subaccounts, as hledger's aregister.
+        val re = "^" + QueryBuilder.escapeRegex(account) + "(:|$)"
+        val cond = condition(terms(query))
+        val txns = transactionsWhere(listOfNotNull(cond?.let { "($it)" }, "has_account('$re')").joinToString(" AND "))
+        // shortcut: with a date filter the running balance starts at zero on the first row shown, not at the account's earlier balance.
+        val bql = "SELECT id, position, balance" + (cond?.let { " FROM $it" } ?: "") + " WHERE account ~ '$re'"
+        val rx = Regex(re)
+        return read(bql).let { parse { BqlJson.register(it, txns) { a -> rx.containsMatchIn(a) } }.asReversed() }
     }
 
     override suspend fun accounts(): List<AccountInfo> =
-        read(listOf("accounts", "--types"), false).let { parse { HledgerText.accounts(it) } }
+        read("SELECT account FROM #accounts", false).let { parse { BqlJson.accounts(it) } }
 
-    override suspend fun payees(): List<String> = HledgerText.lines(read(listOf("payees"), false))
-
-    override suspend fun printFile(journal: File, query: List<String>): List<Transaction> {
-        val r = exec(base(journal) + listOf("print", "-O", "json") + query)
-        if (r.exitCode != 0) throw LedgerError.Failed(HledgerErrors.clean(r.stderr))
-        return parse { HledgerJson.transactions(r.stdout) }
-    }
+    override suspend fun payees(): List<String> =
+        BqlJson.column(read("SELECT DISTINCT payee FROM #transactions WHERE payee IS NOT NULL ORDER BY payee", false))
 }
