@@ -91,6 +91,55 @@ class JournalAppender(
         }
     }
 
+    /**
+     * Adds `account` declarations for [accounts] (strict mode refuses an account the journal doesn't declare), with the
+     * same care as an entry: candidate first, hledger's strict check with the rest of the journal, then the swap.
+     */
+    suspend fun declare(accounts: List<String>, target: File = main()): AppendResult {
+        val names = accounts.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (names.isEmpty() || names.any { badName.containsMatchIn(it) }) return AppendResult.Incomplete(listOf(DraftProblem.BadAccountName))
+        val mainFile = main()
+        engine.check(mainFile, strict)?.let { return AppendResult.JournalBroken(it) }
+        if (!target.exists()) return AppendResult.NotWritable("${target.name} doesn't exist")
+        if (!target.canWrite()) return AppendResult.NotWritable("can't write ${target.absolutePath}")
+        val beforeStamp = target.lastModified() to target.length()
+        val existing = target.readText()
+        val block = names.joinToString("\n") { "account $it" } + "\n"
+        val newText = existing + JournalWriter.appendText(existing, block)
+        val line = JournalWriter.startLine(existing, block)
+        val sameFile = target.canonicalFile == mainFile.canonicalFile
+        val candidate = sibling(target, "new")
+        try {
+            candidate.writeText(newText)
+            if (sameFile) {
+                engine.check(candidate, strict)?.let { return AppendResult.Rejected(rename(it, candidate, target)) }
+                if ((target.lastModified() to target.length()) != beforeStamp) return AppendResult.ChangedMeanwhile
+                backup(target)
+                move(candidate, target)
+                engine.invalidate()
+            } else {
+                if ((target.lastModified() to target.length()) != beforeStamp) return AppendResult.ChangedMeanwhile
+                backup(target)
+                val old = sibling(target, "old")
+                Files.copy(target.toPath(), old.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
+                move(candidate, target)
+                engine.invalidate()
+                val err = engine.check(mainFile, strict)
+                if (err != null) {
+                    move(old, target)
+                    engine.invalidate()
+                    return AppendResult.Rejected(err)
+                }
+                old.delete()
+            }
+            return AppendResult.Saved(block, target, line, null)
+        } finally {
+            candidate.delete()
+        }
+    }
+
+    private val badName = Regex("""\s{2,}|\t|[;\n\r]""")
+
     private sealed interface ReadBack {
         data class Ok(val txn: Transaction) : ReadBack
         data class Wrong(val txn: Transaction?) : ReadBack

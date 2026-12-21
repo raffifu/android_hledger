@@ -84,8 +84,12 @@ fun AddScreen(app: LedgerApp, start: AddForm?, nav: Navigator, focusAmount: Bool
     val scope = rememberCoroutineScope()
     val model = remember { AddModel(app, scope) }
     remember(start) {
-        model.form.value = start?.let { f -> if (f.category.isBlank()) model.withDefaults(f.kind).copy(description = f.description) else f }
-            ?: model.withDefaults(TxnKind.Spending)
+        // A form from a widget names only the kind or a payee; a plugin's proposal brings its amount, date, account and
+        // tags too, and those stay as they are. Only what's still blank gets the usual defaults.
+        model.form.value = start?.let { f ->
+            if (f.category.isNotBlank()) f
+            else model.withDefaults(f.kind).let { d -> f.copy(category = d.category, account = f.account.ifBlank { d.account }) }
+        } ?: model.withDefaults(TxnKind.Spending)
         true
     }
     val phase by model.phase.collectAsState()

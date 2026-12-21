@@ -15,6 +15,14 @@ import app.hledgerapp.android.widget.SummaryAmountsReceiver
 import app.hledgerapp.android.widget.SummaryReceiver
 import app.hledgerapp.android.widget.WidgetUpdater
 import app.hledgerapp.model.LaunchRequest
+import app.hledgerapp.android.plugins.JagoSettingsScreen
+import app.hledgerapp.android.plugins.Plugins
+import app.hledgerapp.android.plugins.ProposalNotifications
+import app.hledgerapp.plugin.ItemState
+import app.hledgerapp.plugins.PluginHost
+import app.hledgerapp.plugins.jago.JagoPlugin
+import app.hledgerapp.ui.LocalPlugins
+import app.hledgerapp.ui.PluginUi
 import app.hledgerapp.ui.HomeWidget
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -70,6 +78,9 @@ import java.time.ZoneId
 class LedgerApplication : Application() {
     lateinit var ledger: LedgerApp
         private set
+    /** The plugins and their inbox. */
+    lateinit var plugins: PluginHost
+        private set
 
     /** Lives as long as the process: the ledger's work, the widget updates and the reminder checks run here. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -79,6 +90,8 @@ class LedgerApplication : Application() {
         // JGit looks for a home folder for its user config; give it the app's own.
         System.setProperty("user.home", filesDir.absolutePath)
         ledger = LedgerApp(AndroidPlatform(this), AndroidSettingsStore(this), scope)
+        plugins = Plugins.host(this, ledger)
+        Plugins.start(this, scope)
         ReminderNotifications.createChannel(this)
         WidgetUpdater.watch(this, ledger, scope)
         // Plan the next reminder now and whenever its settings change.
@@ -197,7 +210,14 @@ class MainActivity : ComponentActivity() {
                     LanguageChoice.System -> stringsFor(config.locales[0].language)
                 }
             }
-            CompositionLocalProvider(LocalUiPlatform provides ui, LocalResumeCount provides resumes.intValue) {
+            val pluginUi = remember(strings) {
+                PluginUi(
+                    host = (application as LedgerApplication).plugins,
+                    description = { id -> if (id == JagoPlugin.ID) strings.jagoDescription else "" },
+                    settings = { id, onBack -> if (id == JagoPlugin.ID) JagoSettingsScreen(app, (application as LedgerApplication).plugins, onBack) },
+                )
+            }
+            CompositionLocalProvider(LocalUiPlatform provides ui, LocalResumeCount provides resumes.intValue, LocalPlugins provides pluginUi) {
                 LedgerTheme(dark = dark, fonts = fonts, strings = strings) {
                     AppRoot(app, nav)
                 }
@@ -217,9 +237,20 @@ class MainActivity : ComponentActivity() {
         handleLaunch(intent)
     }
 
-    /** A widget, launcher shortcut or reminder asked to open Add. */
+    /** A widget, launcher shortcut or reminder asked to open Add, or a plugin's notification asked to open its entry. */
     private fun handleLaunch(intent: Intent?) {
         intent ?: return
+        if (intent.action == ProposalNotifications.ACTION_OPEN) {
+            val app = (application as LedgerApplication)
+            if (!app.ledger.settings.value.configured) { nav.tab(Route.Setup); return }
+            val key = intent.getStringExtra(ProposalNotifications.EXTRA_KEY)
+            val item = key?.let { k -> app.plugins.items.value.firstOrNull { it.proposal.key == k } }
+            nav.tab(Route.Transactions)
+            nav.push(Route.Inbox)
+            // Other: straight into the Add screen, filled in; a failed or doubtful one shows in the inbox with its note.
+            if (item != null && item.state == ItemState.Waiting) app.plugins.form(item.proposal.key)?.let { nav.push(Route.Add(it, focusAmount = false)) }
+            return
+        }
         val req = LaunchRequest.parse(intent.action, intent.getStringExtra(LaunchRequest.EXTRA_KIND), intent.getStringExtra(LaunchRequest.EXTRA_PAYEE))
             ?: return
         if (intent.getBooleanExtra(LaunchRequest.EXTRA_FROM_REMINDER, false)) ReminderNotifications.cancel(this)

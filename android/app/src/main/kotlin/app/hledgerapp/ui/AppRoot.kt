@@ -7,6 +7,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -36,6 +38,9 @@ sealed interface Route {
     /** [focusAmount]: opened from a widget, shortcut or reminder, so the amount field gets the keyboard. */
     data class Add(val start: AddForm? = null, val focusAmount: Boolean = false) : Route
     data object Setup : Route
+    /** Proposals from plugins waiting for a decision. */
+    data object Inbox : Route
+    data class PluginSettings(val pluginId: String) : Route
 }
 
 /** A small back stack: the bottom bar's tabs at the root, other screens pushed on top. */
@@ -60,12 +65,16 @@ fun AppRoot(app: LedgerApp, nav: Navigator) {
     // Read the journal again when it changes source and whenever the app comes back to the foreground:
     // another device may have synced in the meantime.
     val resumes = LocalResumeCount.current
+    val plugins = LocalPlugins.current
+    val waiting = plugins?.host?.items?.collectAsState()?.value?.size ?: 0
     LaunchedEffect(settings.source, resumes) {
         if (!settings.configured) {
             if (nav.current != Route.Setup) nav.tab(Route.Setup)
         } else {
             // The screen models reload when refresh bumps the revision; loading here too ran everything twice.
             app.refresh()
+            // Plugins check for news whenever the app comes back, too.
+            plugins?.host?.syncAll()
         }
     }
 
@@ -86,7 +95,11 @@ fun AppRoot(app: LedgerApp, nav: Navigator) {
                         }
                         NavigationBarItem(
                             selected = current == t, onClick = { nav.tab(t) },
-                            icon = { Icon(icon, contentDescription = null) }, label = { Text(label) },
+                            icon = {
+                                // The inbox's count rides on Transactions, where the inbox opens from.
+                                if (t == Route.Transactions && waiting > 0) BadgedBox(badge = { Badge { Text(waiting.toString()) } }) { Icon(icon, contentDescription = null) }
+                                else Icon(icon, contentDescription = null)
+                            }, label = { Text(label) },
                             colors = NavigationBarItemDefaults.colors(indicatorColor = c.primaryContainer),
                         )
                     }
@@ -102,6 +115,8 @@ fun AppRoot(app: LedgerApp, nav: Navigator) {
                 is Route.Register -> RegisterScreen(app, r.account, nav, onFilter = { q -> transactions.run(q); nav.tab(Route.Transactions) })
                 is Route.Detail -> DetailScreen(app, r.transaction, nav, onFilter = { q -> transactions.run(q); nav.tab(Route.Transactions) })
                 is Route.Add -> AddScreen(app, r.start, nav, focusAmount = r.focusAmount, onSeeList = { transactions.run(""); nav.tab(Route.Transactions) })
+                Route.Inbox -> if (plugins != null) InboxScreen(app, plugins.host, nav)
+                is Route.PluginSettings -> plugins?.settings?.invoke(r.pluginId) { nav.pop() }
                 Route.Setup -> SetupScreen(app, onDone = { nav.tab(Route.Accounts) }, onCancel = if (settings.configured) ({ nav.pop() }) else null)
             }
         }

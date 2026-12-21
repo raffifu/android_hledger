@@ -63,6 +63,8 @@ data class AppSettings(
         SavedSearch("Pending", "status:!"),
     ),
     val reminder: ReminderSettings = ReminderSettings(),
+    /** Ids of the plugins switched on in Settings > Plugins. */
+    val plugins: Set<String> = emptySet(),
 ) {
     val configured: Boolean get() = source != null
 

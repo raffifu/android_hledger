@@ -1,0 +1,134 @@
+package app.hledgerapp.plugins.jago
+
+import app.hledgerapp.plugin.Choice
+import app.hledgerapp.plugin.Flow
+import app.hledgerapp.plugin.MemoryPluginStorage
+import app.hledgerapp.plugin.PluginContext
+import app.hledgerapp.plugin.PluginStorage
+import app.hledgerapp.plugin.Resolution
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class JagoPluginTest {
+    private val cats = listOf(
+        JagoCategory("c-food", "Food", "expenses:food", 0),
+        JagoCategory("c-home", "Home", "expenses:home", 4),
+        JagoCategory("c-old", "Old", "expenses:old", 9, archived = true),
+    )
+
+    private fun txn(id: String, vararg change: Pair<String, Any?>): JagoTxn {
+        var t = JagoTxn(id, "qris", "out", 45000, "2026-12-20T17:30:00Z", "WARUNG CONTOH", pocket = "Main")
+        for ((k, v) in change) t = when (k) {
+            "fixed" -> t.copy(fixedAccount = v as String?)
+            "cat" -> t.copy(categoryId = v as String?)
+            "dir" -> t.copy(direction = v as String)
+            "method" -> t.copy(method = v as String)
+            "written" -> t.copy(writtenAt = v as String?)
+            "status" -> t.copy(status = v as String)
+            "pocket" -> t.copy(pocket = v as String?)
+            else -> error(k)
+        }
+        return t
+    }
+
+    @Test fun waitingSpendGetsCategoryChoicesAndJakartaDate() {
+        val p = JagoMapper.proposal(txn("t1"), JagoConfig(), cats, emptyList())!!
+        // 17:30 UTC is 00:30 the next day in Jakarta
+        assertEquals("2026-12-21", p.date)
+        assertEquals(Flow.Spending, p.flow)
+        assertNull(p.target)
+        assertEquals(listOf("Food", "Home"), p.choices.map { it.label })
+        assertEquals("assets:jago:main", p.account)
+        assertEquals("jago:t1, method:qris", p.comment())
+        assertEquals(false, p.auto)
+    }
+
+    @Test fun accountsFollowTheJournalAndTheMap() {
+        val accounts = listOf("assets:bank:jago:main", "assets:bank:jago:sma", "expenses:food:eating-out")
+        assertEquals("assets:bank:jago:main", JagoMapper.proposal(txn("t1"), JagoConfig(), cats, accounts)!!.account)
+        assertEquals("assets:bank:jago:sma", JagoMapper.proposal(txn("t1", "pocket" to "SMA"), JagoConfig(), cats, accounts)!!.account)
+        val cfg = JagoConfig(categories = mapOf("c-food" to "expenses:food:eating-out"), pockets = mapOf("Main" to "assets:jago"))
+        val p = JagoMapper.proposal(txn("t1"), cfg, cats, accounts)!!
+        assertEquals("assets:jago", p.account)
+        assertEquals(Choice("Food", "expenses:food:eating-out", "c-food"), p.choices.first())
+    }
+
+    @Test fun picksAndFixedAccountsAreWrittenWithoutAsking() {
+        val picked = JagoMapper.proposal(txn("t1", "cat" to "c-home"), JagoConfig(), cats, emptyList())!!
+        assertEquals("expenses:home", picked.target)
+        assertTrue(picked.auto)
+        val cash = JagoMapper.proposal(txn("t2", "fixed" to "assets:cash", "method" to "cashout"), JagoConfig(), cats, emptyList())!!
+        assertEquals(Flow.Transfer, cash.flow)
+        assertEquals("assets:cash", cash.target)
+        val fee = JagoMapper.proposal(txn("t3", "fixed" to "expenses:fees", "method" to "fee"), JagoConfig(fixed = mapOf("expenses:fees" to "expenses:bank:fees")), cats, emptyList())!!
+        assertEquals(Flow.Spending, fee.flow)
+        assertEquals("expenses:bank:fees", fee.target)
+        val income = JagoMapper.proposal(txn("t4", "dir" to "in", "method" to "incoming"), JagoConfig(), cats, emptyList())!!
+        assertEquals(Flow.Income, income.flow)
+        assertEquals("income:transfers", income.target)
+        val asked = JagoMapper.proposal(txn("t5", "fixed" to "assets:cash"), JagoConfig(autoWrite = false), cats, emptyList())!!
+        assertEquals(false, asked.auto)
+    }
+
+    @Test fun writtenAndIgnoredLeave() {
+        assertNull(JagoMapper.proposal(txn("t1", "written" to "2026-12-20T18:00:00Z"), JagoConfig(), cats, emptyList()))
+        assertNull(JagoMapper.proposal(txn("t1", "status" to "ignored"), JagoConfig(), cats, emptyList()))
+    }
+
+    private class FakeApi : JagoApi {
+        var items = listOf<JagoTxn>()
+        var down = false
+        val calls = mutableListOf<String>()
+        val sinces = mutableListOf<String?>()
+        override suspend fun pair(code: String, deviceName: String) = JagoPaired("tok-$code", "u1", "owner")
+        override suspend fun unpair() { calls += "unpair" }
+        override suspend fun setPush(endpoint: String?) { calls += "push:$endpoint" }
+        override suspend fun queue(since: String?): JagoQueue { sinces += since; return JagoQueue("2026-12-21T01:00:00Z", items, emptyList()) }
+        override suspend fun categorize(id: String, categoryId: String, version: Int) { if (down) throw java.io.IOException("down"); calls += "cat:$id:$categoryId:$version" }
+        override suspend fun written(id: String, skipped: Boolean) { if (down) throw java.io.IOException("down"); calls += "written:$id:$skipped" }
+        override suspend fun invite(role: String) = JagoInvite("ABCD2345", "2026-12-23T00:00:00Z")
+    }
+
+    private fun ctx(s: PluginStorage) = object : PluginContext {
+        override val storage = s
+        override suspend fun accounts() = emptyList<String>()
+    }
+
+    @Test fun pairSyncAndRetryWrittenCalls() = runBlocking {
+        val api = FakeApi()
+        val plugin = JagoPlugin({ _, _ -> api }, now = { 1_000L })
+        val s = MemoryPluginStorage()
+        assertEquals("Not paired with the Jago Worker yet", plugin.sync(ctx(s)).problem)
+        assertEquals("owner", plugin.pair(s, "https://jago.example.workers.dev/", "abcd2345", "Pixel"))
+        assertEquals("tok-ABCD2345", s.secret(JagoPlugin.TOKEN))
+        assertEquals("https://jago.example.workers.dev", plugin.config(s).url)
+
+        api.items = listOf(txn("t1"), txn("t2", "written" to "2026-12-21T00:00:00Z"))
+        val r = plugin.sync(ctx(s))
+        assertEquals(listOf("t1"), r.proposals.map { it.id })
+        assertEquals(listOf("t2"), r.resolved)
+        plugin.sync(ctx(s))
+        assertEquals(listOf(null, "2026-12-21T01:00:00Z"), api.sinces)  // full read first, then only changes
+
+        // the network is down when the entry is written: the calls wait and go on the next sync
+        api.down = true
+        val p = r.proposals.single()
+        plugin.onResolved(ctx(s), p, Choice("Food", "expenses:food", "c-food"), Resolution.Written)
+        assertEquals(1, plugin.config(s).pending.size)
+        api.down = false
+        plugin.sync(ctx(s))
+        assertEquals(listOf("cat:t1:c-food:1", "written:t1:false"), api.calls)
+        assertTrue(plugin.config(s).pending.isEmpty())
+
+        plugin.unpair(s)
+        assertNull(s.secret(JagoPlugin.TOKEN))
+    }
+
+    @Test fun onlyHttpsWorkers() {
+        val e = runCatching { HttpJagoApi("http://jago.example", null) }.exceptionOrNull()
+        assertTrue(e is IllegalArgumentException)
+    }
+}

@@ -166,6 +166,19 @@ fun SettingsScreen(app: LedgerApp, nav: Navigator) {
 
         WidgetsAndReminders(app)
 
+        LocalPlugins.current?.let { plugins ->
+            Group(s.plugins) {
+                Text(s.pluginsSub, color = c.fg2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                plugins.host.plugins.forEach { p ->
+                    val on = p.id in settings.plugins
+                    Line(p.name, plugins.description(p.id)) {
+                        Switch(checked = on, onCheckedChange = { plugins.host.setEnabled(p.id, it) })
+                    }
+                    if (on) LinkButton(s.setUp) { nav.push(Route.PluginSettings(p.id)) }
+                }
+            }
+        }
+
         Group(s.display) {
             Text(s.theme, modifier = Modifier.padding(top = 10.dp))
             ChipRow {

@@ -86,6 +86,10 @@ tasks.named("preBuild") { dependsOn(copyHledger) }
 
 dependencies {
     implementation(project(":core"))
+    // Plugins compiled into the APK, switched on in Settings > Plugins.
+    implementation(project(":plugins:jago"))
+    // Plugin sync on a schedule and saving from a notification button; no Google services.
+    implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

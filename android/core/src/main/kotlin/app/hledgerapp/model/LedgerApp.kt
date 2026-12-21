@@ -278,32 +278,56 @@ class LedgerApp(
         var result = writeLock.withLock { appender.append(draft, target) }
         if (result is AppendResult.ChangedMeanwhile) result = writeLock.withLock { appender.append(draft, target) }
         if (result !is AppendResult.Saved) return@withContext AddOutcome.NotSaved(result)
-        var pushed = false
-        var pushProblem: String? = null
-        if (g != null) {
-            val rel = target.relativeTo(gitDir).path
-            writeLock.withLock {
-                g.commit(listOf(rel), "Add ${draft.date} ${draft.description.ifBlank { "entry" }}".trim())
-                try {
-                    var p = g.push()
-                    if (p is GitSync.PushResult.Rejected) {
-                        val pr = g.pull()
-                        if (pr is PullResult.Conflict) pushProblem = "conflict:" + pr.paths.joinToString()
-                        else if (engine().check(mainJournal(s)!!) == null) p = g.push()
-                        else pushProblem = "merged-journal-error"
-                    }
-                    pushed = p is GitSync.PushResult.Pushed
-                    if (p is GitSync.PushResult.Failed) pushProblem = p.message
-                } catch (e: Exception) {
-                    pushProblem = "network:" + (e.message ?: e.javaClass.simpleName)
-                }
-            }
-            val st = runCatching { g.state() }.getOrNull()
-            _sync.update { it.copy(kind = SyncStatus.Kind.Git, waiting = st?.ahead ?: it.waiting, problem = pushProblem,
-                lastSync = if (pushed) Instant.now() else it.lastSync) }
-        }
+        val (pushed, pushProblem) = commitAndPush(g, target, "Add ${draft.date} ${draft.description.ifBlank { "entry" }}".trim())
         _saved.tryEmit(draft.date)
         scope.launch { refresh(pull = false) }
+        AddOutcome.Saved(result.text, target.name, pushed, pushProblem)
+    }
+
+    /** git: commit [target] and push, pulling with the union merge and checking again if the remote moved on. */
+    private suspend fun commitAndPush(g: GitSync?, target: File, message: String): Pair<Boolean, String?> {
+        if (g == null) return false to null
+        val s = settings.value
+        var pushed = false
+        var pushProblem: String? = null
+        val rel = target.relativeTo(gitDir).path
+        writeLock.withLock {
+            g.commit(listOf(rel), message)
+            try {
+                var p = g.push()
+                if (p is GitSync.PushResult.Rejected) {
+                    val pr = g.pull()
+                    if (pr is PullResult.Conflict) pushProblem = "conflict:" + pr.paths.joinToString()
+                    else if (engine().check(mainJournal(s)!!) == null) p = g.push()
+                    else pushProblem = "merged-journal-error"
+                }
+                pushed = p is GitSync.PushResult.Pushed
+                if (p is GitSync.PushResult.Failed) pushProblem = p.message
+            } catch (e: Exception) {
+                pushProblem = "network:" + (e.message ?: e.javaClass.simpleName)
+            }
+        }
+        val st = runCatching { g.state() }.getOrNull()
+        _sync.update { it.copy(kind = SyncStatus.Kind.Git, waiting = st?.ahead ?: it.waiting, problem = pushProblem,
+            lastSync = if (pushed) Instant.now() else it.lastSync) }
+        return pushed to pushProblem
+    }
+
+    /**
+     * Adds `account` lines for accounts the journal doesn't declare yet, where new entries go, through hledger's
+     * strict check, then commits and pushes like an entry. For plugins whose account map names a new account.
+     */
+    suspend fun declareAccounts(names: List<String>): AddOutcome = withContext(Dispatchers.IO) {
+        val s = settings.value
+        val target = appendJournal(s) ?: return@withContext AddOutcome.NotSaved(AppendResult.NotWritable("no journal"))
+        val g = git()
+        if (g != null) runCatching { writeLock.withLock { g.pull() } }
+        val appender = JournalAppender(engine(), { mainJournal(s)!! }, backupDir)
+        var result = writeLock.withLock { appender.declare(names, target) }
+        if (result is AppendResult.ChangedMeanwhile) result = writeLock.withLock { appender.declare(names, target) }
+        if (result !is AppendResult.Saved) return@withContext AddOutcome.NotSaved(result)
+        val (pushed, pushProblem) = commitAndPush(g, target, "Declare ${names.size} account" + (if (names.size == 1) "" else "s"))
+        refresh(pull = false)
         AddOutcome.Saved(result.text, target.name, pushed, pushProblem)
     }
 

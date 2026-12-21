@@ -8,3 +8,5 @@ dependencyResolutionManagement {
 rootProject.name = "androidcheck"
 include(":core")
 project(":core").projectDir = file("../../android/core")
+include(":plugin-api")
+project(":plugin-api").projectDir = file("../../android/plugin-api")

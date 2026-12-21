@@ -34,6 +34,22 @@ The app never adds up or converts amounts itself: every figure on screen is hled
   pull, no network). Buttons: Add spending, Snooze 1 hour, Nothing today. Saving an entry dated today
   clears a showing reminder.
 
+- **Plugins** (Settings > Plugins): other places entries come from, compiled into the same APK and off until you
+  switch them on. A plugin never writes the journal: it hands the app proposals, which wait in the **Inbox** (its count
+  shows on Transactions) and as notifications with up to three buttons. A button saves in the background through the
+  same strict check, read-back, backup and git push as the Add screen; Other opens Add filled in. Each entry carries the
+  plugin's tag (`jago:<id>`), so nothing is written twice, and an entry you typed by hand with the same amount within a
+  day on the same account shows as "Looks already added". If hledger refuses a save, the proposal stays in the inbox
+  with hledger's message.
+- **Jago plugin**: Bank Jago transactions from the Jago Worker
+  ([raffifu/jago-spending-tracker](https://github.com/raffifu/jago-spending-tracker)), which reads Jago's mails.
+  Pair once with a code, map each pocket and category to your journal's accounts (Declare missing accounts adds
+  `account` lines through the strict check), and turn on instant alerts with the **ntfy** app from F-Droid as the
+  UnifiedPush distributor. Wake-ups carry only the word `sync`; details come over HTTPS with the phone's own token.
+  Without ntfy the plugin still checks about every 15 minutes (WorkManager) and when the app opens. Fees, Sadaqah,
+  top-ups, own transfers, money in and cash withdrawals are written without asking unless you turn that off. Nothing
+  in it needs Google Play services.
+
 ## How saving works
 
 1. The form becomes journal text in your journal's own style (`Rp45.000`).
@@ -93,6 +109,9 @@ there runs the core tests), for places where Google's Maven repository can't be 
 - `android/core`: plain Kotlin, no Android: hledger runner and JSON, query guard, journal writer and
   appender, git sync (JGit), and the screen models. Tested on the JVM.
 - `android/app`: Compose screens (`ui/`, no Android imports) and the Android glue (`android/`).
+- `android/plugin-api`: the plugin contract, plain Kotlin: plugins, proposals, the inbox, the doubles check. The core's
+  `plugins/PluginHost.kt` runs plugins and is the only place that turns a proposal into an entry.
+- `android/plugins/jago`: the Jago plugin (an Android library): the Worker's API, the account map, UnifiedPush.
 - `nix/hledger-2.nix`: overlay that takes hledger 2.0 from Hackage (nixpkgs has 1.52.4).
 
 ## Notes

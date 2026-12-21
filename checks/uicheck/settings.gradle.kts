@@ -13,3 +13,5 @@ dependencyResolutionManagement {
 rootProject.name = "uicheck"
 include(":core")
 project(":core").projectDir = file("../../android/core")
+include(":plugin-api")
+project(":plugin-api").projectDir = file("../../android/plugin-api")

@@ -21,8 +21,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
-      - name: Core tests against hledger 2.0
-        run: nix run .#test -- --console=plain
+      - name: Core and plugin contract tests against hledger 2.0
+        run: nix run .#test -- :plugin-api:test --console=plain
 
   # hledger 2.0 for arm64, static against musl. The first build cross-compiles GHC (an hour or two);
   # the binary is cached and only rebuilt when the Nix files change.
@@ -89,6 +89,9 @@ jobs:
       - name: Core tests with the arm64 hledger
         working-directory: android
         run: ./gradlew -PcoreOnly=true :core:test -Phledger.test.binary="$GITHUB_WORKSPACE/hledger-arm64/libhledger.so" --console=plain
+      - name: Jago plugin tests
+        working-directory: android
+        run: ./gradlew :plugins:jago:testDebugUnitTest --console=plain
       - name: Build the release APK
         working-directory: android
         run: ./gradlew assembleRelease -Phledger.binary="$GITHUB_WORKSPACE/hledger-arm64/libhledger.so" -Phledger.sha256="$(cat "$GITHUB_WORKSPACE/hledger-arm64/libhledger.so.sha256")" --console=plain

@@ -77,6 +77,10 @@
         <receiver
             android:name=".android.reminders.ReminderReceiver"
             android:exported="false" />
+        <!-- Plugins: the buttons on an entry's notification; only this app sends them. -->
+        <receiver
+            android:name=".android.plugins.ProposalActionReceiver"
+            android:exported="false" />
         <receiver
             android:name=".android.reminders.BootReceiver"
             android:exported="true">
