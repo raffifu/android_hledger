@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -22,7 +24,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.DatePicker
@@ -127,20 +133,18 @@ private fun EditView(app: LedgerApp, model: AddModel, checking: Boolean, focusAm
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (journalError != null) Notice(s.pausedTitle, s.pausedHelp, mono = journalError.message, tone = Tone.Error)
-            // Spending / Income / Transfer
-            Surface(color = c.s2, shape = RoundedCornerShape(24.dp)) {
-                Row(Modifier.fillMaxWidth().padding(4.dp).selectableGroup()) {
-                    listOf(TxnKind.Spending to s.spending, TxnKind.Income to s.income, TxnKind.Transfer to s.transfer).forEach { (k, label) ->
-                        val on = f.kind == k
-                        Surface(
-                            color = if (on) c.s1 else androidx.compose.ui.graphics.Color.Transparent, shape = RoundedCornerShape(20.dp),
-                            modifier = Modifier.weight(1f).heightIn(min = 44.dp)
-                                .selectable(selected = on, role = Role.RadioButton, onClick = { model.edit { model.withDefaults(k).copy(amount = it.amount, description = it.description) } }),
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
-                                Text(label, color = if (on) c.fg else c.fg2, style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
+            // Spending / Income / Transfer: one outlined pill, the chosen part tinted
+            Row(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(22.dp)).border(1.dp, c.outline, RoundedCornerShape(22.dp)).selectableGroup()) {
+                listOf(TxnKind.Spending to s.spending, TxnKind.Income to s.income, TxnKind.Transfer to s.transfer).forEachIndexed { i, (k, label) ->
+                    val on = f.kind == k
+                    if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(c.outline))
+                    Row(
+                        Modifier.weight(1f).fillMaxHeight().background(if (on) c.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                            .selectable(selected = on, role = Role.RadioButton, onClick = { model.edit { model.withDefaults(k).copy(amount = it.amount, description = it.description) } }),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+                    ) {
+                        if (on) { Icon(Icons.Filled.Check, contentDescription = null, tint = c.onPrimaryContainer, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)) }
+                        Text(label, color = if (on) c.onPrimaryContainer else c.fg, style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -164,50 +168,49 @@ private fun EditView(app: LedgerApp, model: AddModel, checking: Boolean, focusAm
             }
             HorizontalDivider(color = if (error is AddError.Form && f.amountValue() == null) c.error else c.outline)
 
-            if (!f.split) SimpleAccounts(f, model, accounts, recent, s) else SplitLines(f, model, s)
-
             OutlinedTextField(
                 value = f.description, onValueChange = { v -> model.edit { it.copy(description = v) } },
                 label = { Text(s.descriptionOptional) }, placeholder = { Text(s.descriptionPlaceholder) },
-                singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = c.s1, focusedContainerColor = c.s1),
+                singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp),
             )
             val payees = AddChoices.payees(recent, accounts, f.description)
             if (payees.isNotEmpty()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).semantics { contentDescription = s.recentFills }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     payees.forEach { r ->
-                        TextButton(onClick = { model.edit { it.copy(description = r.payee, kind = r.kind, category = r.category, account = r.account, split = false, otherOpen = false) } },
-                            modifier = Modifier.heightIn(min = 40.dp)) { Text(r.payee) }
+                        Chip(r.payee, false, { model.edit { it.copy(description = r.payee, kind = r.kind, category = r.category, account = r.account, split = false, otherOpen = false) } })
                     }
                 }
             }
+
+            if (!f.split) SimpleAccounts(f, model, accounts, recent, s) else SplitLines(f, model, s)
+
+            OutlinedTextField(
+                value = f.note, onValueChange = { v -> model.edit { it.copy(note = v) } },
+                label = { Text(s.noteOrTags) }, placeholder = { Text(s.notePlaceholder) }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp),
+            )
             ChipRow {
                 Chip(s.today, f.date == DateChoice.Today, { model.edit { it.copy(date = DateChoice.Today) } })
                 Chip(s.yesterday, f.date == DateChoice.Yesterday, { model.edit { it.copy(date = DateChoice.Yesterday) } })
                 Chip(if (f.date == DateChoice.Pick && f.customDate != null) Fmt.mediumDate(f.customDate!!, s) else s.pickDate, f.date == DateChoice.Pick, { pickDate = true })
+            }
+            val file = (settings.appendFile ?: settings.mainFile).substringAfterLast('/')
+            SectionLabel(s.writtenTo(file).uppercase())
+            Surface(color = c.s2, shape = RoundedCornerShape(12.dp)) {
+                Mono(f.preview(today, commodity, style).trimEnd(), Modifier.padding(horizontal = 12.dp, vertical = 10.dp).horizontalScroll(rememberScrollState()), color = c.fg, size = 11)
             }
             TextButton(onClick = { model.edit { it.copy(moreOpen = !it.moreOpen) } }, modifier = Modifier.heightIn(min = 44.dp)) {
                 Text(s.moreOptions)
                 Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.rotate(if (f.moreOpen) 180f else 0f))
             }
             if (f.moreOpen) {
-                SectionLabel(s.status)
+                SectionLabel(s.status.uppercase())
                 ChipRow {
                     listOf(Status.Unmarked to s.none, Status.Pending to s.pending, Status.Cleared to s.cleared).forEach { (st, l) ->
                         Chip(l, f.status == st, { model.edit { it.copy(status = st) } })
                     }
                 }
-                OutlinedTextField(
-                    value = f.note, onValueChange = { v -> model.edit { it.copy(note = v) } },
-                    label = { Text(s.noteOrTags) }, placeholder = { Text(s.notePlaceholder) }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
-                )
                 if (!f.split) LinkButton(s.splitAcross) { model.edit { it.startSplit() } }
-                val file = (settings.appendFile ?: settings.mainFile).substringAfterLast('/')
-                SectionLabel(s.writtenTo(file))
-                Surface(color = c.s2, shape = RoundedCornerShape(12.dp)) {
-                    Mono(f.preview(today, commodity, style).trimEnd(), Modifier.padding(14.dp).horizontalScroll(rememberScrollState()), color = c.fg, size = 12)
-                }
             }
             Spacer(Modifier.size(8.dp))
         }
@@ -233,7 +236,7 @@ private fun SimpleAccounts(f: AddForm, model: AddModel, accounts: List<app.hledg
         TxnKind.Transfer -> s.movedTo to s.fromAccount
     }
     val cats = AddChoices.ranked(recent, accounts, AddChoices.categoryTypes(f.kind))
-    SectionLabel(catLabel)
+    SectionLabel(catLabel.uppercase())
     ChipRow {
         cats.forEach { ch -> Chip(ch.label, f.category == ch.account && !f.otherOpen, { model.edit { it.copy(category = ch.account, otherOpen = false) } }) }
         val custom = f.category.isNotBlank() && cats.none { it.account == f.category }
@@ -251,7 +254,7 @@ private fun SimpleAccounts(f: AddForm, model: AddModel, accounts: List<app.hledg
             TextButton(onClick = { model.edit { it.copy(category = a, otherOpen = false) } }, modifier = Modifier.heightIn(min = 40.dp)) { Mono(a, color = c.fg) }
         }
     }
-    SectionLabel(accLabel)
+    SectionLabel(accLabel.uppercase())
     ChipRow {
         AddChoices.ranked(recent, accounts, AddChoices.moneyTypes).filter { it.account != f.category }.forEach { ch ->
             Chip(ch.label, f.account == ch.account, { model.edit { it.copy(account = ch.account) } })
