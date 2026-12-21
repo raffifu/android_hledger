@@ -110,7 +110,7 @@ data class SetupDraft(
 }
 
 sealed interface SetupResult {
-    /** [pushed] is null outside git; false with [pushError] when the commit is local only. */
+    /** [pushed] is null outside git; false with [pushError] when the commit failed or is local only. */
     data class Created(val text: String, val pushed: Boolean? = null, val pushError: String? = null) : SetupResult
     /** The file already has content: the wizard never overwrites it. */
     data object NotEmpty : SetupResult
@@ -148,10 +148,15 @@ object SetupWriter {
         engine.invalidate()
         if (git == null) return SetupResult.Created(text)
         val attrs = File(root, ".gitattributes")
-        val rule = "*.beancount merge=union"
+        // The same extensions GitSync treats as journals.
         val old = if (attrs.exists()) attrs.readText() else ""
-        if (rule !in old.lines()) attrs.writeText(old + (if (old.isEmpty() || old.endsWith("\n")) "" else "\n") + rule + "\n")
-        git.commit(listOf(mainFile, ".gitattributes"), "Start journal")
+        val missing = listOf("*.beancount merge=union", "*.bean merge=union").filter { it !in old.lines() }
+        if (missing.isNotEmpty()) attrs.writeText(old + (if (old.isEmpty() || old.endsWith("\n")) "" else "\n") + missing.joinToString("") { it + "\n" })
+        // The journal stays written when the commit fails; say so, and the normal sync can commit it later.
+        val commit = runCatching { git.commit(listOf(mainFile, ".gitattributes"), "Start journal") }
+        if (commit.getOrNull() != true) {
+            return SetupResult.Created(text, false, "couldn't commit the journal: " + (commit.exceptionOrNull()?.message ?: "nothing to commit"))
+        }
         // shortcut: a push error is reported, not retried; the commit is ahead and the normal sync pushes it later.
         val push = runCatching { git.push() }
         val pushed = push.getOrNull()?.let { it is GitSync.PushResult.Pushed }

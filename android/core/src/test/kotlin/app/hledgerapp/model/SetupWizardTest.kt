@@ -108,11 +108,20 @@ class SetupWizardTest {
         val d = SetupDraft().withBalance("Assets:Bank", "1000")
         val r = SetupWriter.create(d, today, work, "main.beancount", engine(work), git, Locale.US) as SetupResult.Created
         assertEquals(r.pushError, true, r.pushed)
-        assertEquals("*.beancount merge=union\n", File(work, ".gitattributes").readText())
+        assertEquals("*.beancount merge=union\n*.bean merge=union\n", File(work, ".gitattributes").readText())
         Git.open(remote).use { g ->
             val head = g.log().call().first()
             assertEquals("Start journal", head.fullMessage)
         }
         Git.open(work).use { assertTrue(it.status().call().isClean) }
+    }
+
+    @Test fun failedCommitIsReportedAndTheJournalStays() = runBlocking {
+        val notARepo = dir()
+        val git = GitSync(notARepo, { GitAuthor("t", "t@x") }, { null as GitAuth? })
+        val r = SetupWriter.create(SetupDraft().withBalance("Assets:Bank", "1000"), today, notARepo, "main.beancount", engine(notARepo), git, Locale.US) as SetupResult.Created
+        assertEquals(false, r.pushed)
+        assertTrue(r.pushError.toString(), r.pushError!!.contains("commit"))
+        assertTrue(File(notARepo, "main.beancount").readText().isNotBlank())
     }
 }
