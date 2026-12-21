@@ -116,8 +116,8 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
                         host.syncAll()
                     }
                 }, enabled = url.startsWith("https://") && url.length > 10 && code.length >= 6, busy = busy)
-                return@Column
             }
+            if (paired) {
 
             Card {
                 Text(s.pairedAs(cfg.role ?: "?"), style = MaterialTheme.typography.titleSmall)
@@ -164,7 +164,7 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
                 for ((row, set) in rows) {
                     val (title, name, account) = row
                     if (title != group) { group = title; Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp)) }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { picking = account to { a -> set(a); rev++ } }, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { picking = Pair<String, (String) -> Unit>(account) { a -> set(a); rev++ } }, verticalAlignment = Alignment.CenterVertically) {
                         Text(name, modifier = Modifier.weight(1f))
                         Column(horizontalAlignment = Alignment.End) {
                             Mono(account, color = c.fg)
@@ -178,7 +178,7 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
                         work {
                             when (val out = app.declareAccounts(missing)) {
                                 is AddOutcome.Saved -> host.syncAll()
-                                is AddOutcome.NotSaved -> error = app.hledgerapp.plugins.PluginHost.describe(out.result)
+                                is AddOutcome.NotSaved -> error = PluginHost.describe(out.result)
                             }
                         }
                     }
@@ -208,6 +208,7 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
                     runCatching { JagoPush.unregister(context) }
                     plugin.unpair(storage)
                 }
+            }
             }
         }
     }

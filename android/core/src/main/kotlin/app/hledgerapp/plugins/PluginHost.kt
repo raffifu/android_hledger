@@ -20,6 +20,7 @@ import app.hledgerapp.plugin.PluginContext
 import app.hledgerapp.plugin.PluginStorage
 import app.hledgerapp.plugin.Proposal
 import app.hledgerapp.plugin.Resolution
+import app.hledgerapp.plugin.SyncResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -94,7 +95,7 @@ class PluginHost(
         if (!app.settings.value.configured || !isEnabled(p.id)) return@withLock
         ensureLoaded()
         val ctx = context(p)
-        val result = runCatching { p.sync(ctx) }.getOrElse { e -> app.hledgerapp.plugin.SyncResult(problem = e.message ?: e.javaClass.simpleName) }
+        val result = runCatching { p.sync(ctx) }.getOrElse { e -> SyncResult(problem = e.message ?: e.javaClass.simpleName) }
         val problem = result.problem
         _problems.value = _problems.value.toMutableMap().apply { if (problem == null) remove(p.id) else put(p.id, problem) }
 
@@ -141,7 +142,7 @@ class PluginHost(
         val days = mine.mapNotNull { runCatching { LocalDate.parse(it.proposal.date) }.getOrNull() }
         if (days.isEmpty()) return
         val entries = runCatching {
-            app.engine().transactions("date:${days.min().minusDays(1)}..${days.max().plusDays(2)}").map { entry(it) }
+            app.engine().transactions("date:${days.minBy { it.toEpochDay() }.minusDays(1)}..${days.maxBy { it.toEpochDay() }.plusDays(2)}").map { entry(it) }
         }.getOrDefault(emptyList())
         for (item in mine) {
             val similar = Doubles.similar(item.proposal, entries) ?: continue

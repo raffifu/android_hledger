@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import app.hledgerapp.core.Amount
 import app.hledgerapp.core.AmountStyle
 import app.hledgerapp.model.LedgerApp
+import app.hledgerapp.plugin.Choice
 import app.hledgerapp.plugin.InboxItem
 import app.hledgerapp.plugin.ItemState
 import app.hledgerapp.plugins.PickOutcome
@@ -117,7 +118,7 @@ private fun InboxCard(
     style: AmountStyle,
     today: LocalDate,
     busy: Boolean,
-    onPick: (app.hledgerapp.plugin.Choice?) -> Unit,
+    onPick: (Choice?) -> Unit,
     onEdit: () -> Unit,
     onSkip: () -> Unit,
     onAddAnyway: () -> Unit,

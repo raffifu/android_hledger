@@ -26,6 +26,7 @@ import app.hledgerapp.R
 import app.hledgerapp.android.LedgerApplication
 import app.hledgerapp.android.MainActivity
 import app.hledgerapp.android.appStrings
+import app.hledgerapp.core.AmountStyle
 import app.hledgerapp.model.LedgerApp
 import app.hledgerapp.plugin.Choice
 import app.hledgerapp.plugin.InboxItem
@@ -252,7 +253,7 @@ object ProposalNotifications {
         prefs.edit().putStringSet("shown", now).apply()
     }
 
-    private fun build(context: Context, item: InboxItem, commodity: String, style: app.hledgerapp.core.AmountStyle): android.app.Notification {
+    private fun build(context: Context, item: InboxItem, commodity: String, style: AmountStyle): android.app.Notification {
         val s = appStrings(context)
         val p = item.proposal
         val title = listOf(proposalAmount(p.amount, commodity, style), p.detail, p.payee).filter { it.isNotBlank() }.joinToString(" · ")
