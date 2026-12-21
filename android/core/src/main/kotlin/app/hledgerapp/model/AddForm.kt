@@ -54,7 +54,7 @@ data class AddForm(
 
     fun amountValue(): BigDecimal? = amount.filter { it.isDigit() }.trimStart('0').ifEmpty { null }?.let { BigDecimal(it) }
 
-    /** The postings this form stands for. In the simple form the second line is left for hledger to fill. */
+    /** The postings this form stands for. In the simple form the second line is left for rledger to fill. */
     fun draft(today: LocalDate, commodity: String, style: AmountStyle): EntryDraft {
         val amt = amountValue()?.let { Amount(commodity, it, style) }
         val postings = if (split) {

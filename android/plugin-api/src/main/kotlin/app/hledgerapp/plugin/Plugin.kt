@@ -4,7 +4,7 @@ package app.hledgerapp.plugin
  * A plugin is a Gradle module compiled into the same APK and switched on in Settings > Plugins.
  *
  * It never touches the journal. It hands the app [Proposal]s; the app's core writes them, with the same strict
- * hledger check, read-back, backup and git push as the Add screen, and then tells the plugin with [onResolved].
+ * rledger check, read-back, backup and git push as the Add screen, and then tells the plugin with [onResolved].
  */
 interface Plugin {
     /** Stable, lower case: also the name of the tag every entry from this plugin carries (`jago:<id>`). */

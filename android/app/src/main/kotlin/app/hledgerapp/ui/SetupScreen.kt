@@ -55,7 +55,7 @@ import java.io.File
 
 private enum class SourceKind { Git, Folder }
 
-/** First run: choose where the journal comes from, pick the main file, and let hledger check it once. */
+/** First run: choose where the journal comes from, pick the main file, and let rledger check it once. */
 @Composable
 fun SetupScreen(app: LedgerApp, onDone: () -> Unit, onCancel: (() -> Unit)?) {
     val s = Ledger.strings
@@ -165,7 +165,7 @@ fun SetupScreen(app: LedgerApp, onDone: () -> Unit, onCancel: (() -> Unit)?) {
                     scope.launch {
                         val r = root!!
                         val file = File(r, main!!)
-                        val engine = LocalLedgerEngine(ProcessLedgerRunner(app.platform.hledgerBinary, File(app.platform.filesDir, "hledger").apply { mkdirs() }, { app.platform.zone }), { file })
+                        val engine = LocalLedgerEngine(ProcessLedgerRunner(app.platform.rledgerBinary, File(app.platform.filesDir, "hledger").apply { mkdirs() }, { app.platform.zone }), { file })
                         try {
                             val h = withContext(Dispatchers.IO) { engine.health() }
                             checkError = h.error

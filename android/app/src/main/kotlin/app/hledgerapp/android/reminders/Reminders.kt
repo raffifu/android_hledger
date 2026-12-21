@@ -113,7 +113,7 @@ object ReminderNotifications {
 
 /**
  * The alarm, and the notification's Snooze and Nothing today buttons. On an alarm it counts today's entries with
- * hledger (no git pull, so no network), shows the reminder if the rule says so, and sets the next alarm.
+ * rledger (no git pull, so no network), shows the reminder if the rule says so, and sets the next alarm.
  */
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -135,7 +135,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 if (!settings.enabled || slot < 0 || st.skipped(now.toLocalDate())) { ReminderScheduler.schedule(context, settings); return }
                 val planned = intent.getLongExtra(EXTRA_AT, 0L).takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).atZone(now.zone) } ?: now
                 val fire = ReminderFire(planned, slot, intent.getBooleanExtra(EXTRA_SNOOZE, false))
-                // hledger runs as a child process; the result is dropped if it takes too long, and the reminder shows.
+                // rledger runs as a child process; the result is dropped if it takes too long, and the reminder shows.
                 val count = if (ledger.settings.value.configured) {
                     val job = app.scope.async { runCatching { ledger.todayCount() }.getOrNull() }
                     withTimeoutOrNull(CHECK_MILLIS) { job.await() }

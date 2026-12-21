@@ -140,11 +140,11 @@ class JournalAppender(
             e.line,
         )
 
-    /** .main.hledger-app-new.beancount: hidden, and with the same extension so rledger reads it as the same format. */
+    /** .main.ledger-app-new.beancount: hidden, and with the same extension so rledger reads it as the same format. */
     private fun sibling(f: File, tag: String): File {
         val ext = f.extension
         val stem = if (ext.isEmpty()) f.name else f.name.removeSuffix(".$ext")
-        return File(f.parentFile, ".$stem.hledger-app-$tag" + (if (ext.isEmpty()) "" else ".$ext"))
+        return File(f.parentFile, ".$stem.ledger-app-$tag" + (if (ext.isEmpty()) "" else ".$ext"))
     }
 
     private fun move(from: File, to: File) {

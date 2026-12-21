@@ -25,7 +25,7 @@ class ScreenModelTest {
     private fun app(): LedgerApp {
         val j = RealRledger.tempJournal()
         val p = object : Platform {
-            override val hledgerBinary = RealRledger.binary!!
+            override val rledgerBinary = RealRledger.binary!!
             override val filesDir: File = Files.createTempDirectory("app").toFile()
             override val zone: ZoneId = ZoneId.of("Asia/Jakarta")
             override fun hasAllFilesAccess() = true
@@ -51,7 +51,7 @@ class ScreenModelTest {
         assertEquals(listOf("date:2026-12-19.."), m.terms())
     }
 
-    @Test fun accountsModelBuildsTheTreeFromHledger() = runBlocking {
+    @Test fun accountsModelBuildsTheTreeFromLedger() = runBlocking {
         val a = app()
         a.refresh()
         val m = AccountsModel(a, scope)

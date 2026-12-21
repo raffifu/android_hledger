@@ -17,12 +17,12 @@ import java.io.File
 import java.nio.file.Files
 import java.time.ZoneId
 
-/** The whole flow the phone runs, against real hledger: set up, read, add, sync. */
+/** The whole flow the phone runs, against real rledger: set up, read, add, sync. */
 class LedgerAppTest {
     @Before fun need() = RealRledger.assume()
 
     private fun platform() = object : Platform {
-        override val hledgerBinary = RealRledger.binary!!
+        override val rledgerBinary = RealRledger.binary!!
         override val filesDir: File = Files.createTempDirectory("app").toFile()
         override val zone: ZoneId = ZoneId.of("Asia/Jakarta")
         override fun hasAllFilesAccess() = true

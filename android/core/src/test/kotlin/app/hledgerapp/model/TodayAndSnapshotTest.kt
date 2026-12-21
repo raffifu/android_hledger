@@ -54,7 +54,7 @@ class TodayAndSnapshotTest {
     private fun app(text: String): LedgerApp {
         val j = RealRledger.tempJournal(text)
         val p = object : Platform {
-            override val hledgerBinary = RealRledger.binary!!
+            override val rledgerBinary = RealRledger.binary!!
             override val filesDir: File = Files.createTempDirectory("app").toFile()
             override val zone: ZoneId = this@TodayAndSnapshotTest.zone
             override fun hasAllFilesAccess() = true
@@ -82,7 +82,7 @@ class TodayAndSnapshotTest {
 
     @Test fun notSetUpWithoutAJournal() = runBlocking {
         val p = object : Platform {
-            override val hledgerBinary = RealRledger.binary!!
+            override val rledgerBinary = RealRledger.binary!!
             override val filesDir: File = Files.createTempDirectory("app").toFile()
             override val zone: ZoneId = this@TodayAndSnapshotTest.zone
             override fun hasAllFilesAccess() = true

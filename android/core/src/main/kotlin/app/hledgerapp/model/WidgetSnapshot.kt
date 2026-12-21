@@ -12,13 +12,13 @@ import java.time.LocalDate
 import java.time.ZonedDateTime
 
 /**
- * What the home screen widgets draw. The app saves it after it reads the journal; a widget never runs hledger or git.
- * The spending figure is hledger's own expenses total for the month, already formatted in the journal's style.
+ * What the home screen widgets draw. The app saves it after it reads the journal; a widget never runs rledger or git.
+ * The spending figure is rledger's own expenses total for the month, already formatted in the journal's style.
  */
 @Serializable
 data class WidgetSnapshot(
     val configured: Boolean = false,
-    /** hledger's expenses total for [month], formatted, or null when hledger couldn't give it. */
+    /** rledger's expenses total for [month], formatted, or null when rledger couldn't give it. */
     val spent: String? = null,
     /** The month the figure is for, as 2026-12. */
     val month: String? = null,
@@ -45,7 +45,7 @@ data class WidgetSnapshot(
         fun notSetUp(now: ZonedDateTime) = WidgetSnapshot(configured = false, takenAt = now.toInstant().toEpochMilli())
 
         /**
-         * Builds the snapshot from what the app already read. [recap] is for this month (`hledger is -p thismonth`);
+         * Builds the snapshot from what the app already read. [recap] is for this month (`rledger is -p thismonth`);
          * the expenses section is the one that doesn't add to the report's total.
          */
         fun build(

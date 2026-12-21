@@ -432,7 +432,7 @@ class TransactionService:
         self.repo, self.clock, self.settings, self.notifier = repo, clock, settings, notifier
 
     async def queue(self, session: Session, since: datetime | None, limit: int = 200) -> list[Transaction]:
-        """For the owner's phone, which writes every transaction into the hledger journal."""
+        """For the owner's phone, which writes every transaction into the beancount journal."""
         session.require(owner=True)
         return await self.repo.queue(self.settings.ledger_id, since, limit)
 

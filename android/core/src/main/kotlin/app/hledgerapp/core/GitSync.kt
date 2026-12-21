@@ -43,7 +43,7 @@ sealed interface PullResult {
  * Keeps a clone of the journal repository in the app's own storage.
  *
  * Merges use the same rule as git's `merge=union`: when both sides changed the same place in a journal file,
- * both sets of lines are kept (ours first). hledger's strict check runs after every merge to catch anything
+ * both sets of lines are kept (ours first). rledger's strict check runs after every merge to catch anything
  * that combined badly. JGit doesn't apply the union driver from .gitattributes by itself, so it is done here.
  */
 class GitSync(

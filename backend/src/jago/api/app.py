@@ -1,4 +1,4 @@
-"""HTTP API used by the hledger app's Jago plugin, Pub/Sub and the one-time Gmail and phone setup."""
+"""HTTP API used by the Ledger app's Jago plugin, Pub/Sub and the one-time Gmail and phone setup."""
 
 
 import base64
@@ -360,7 +360,7 @@ def create_app(get_container: ContainerFactory) -> FastAPI:
         code, expires = await c.members.create_pairing_code()
         return HTMLResponse(
             "<!doctype html><meta name=viewport content='width=device-width'>"
-            "<p>In the hledger app: Settings &gt; Plugins &gt; Jago &gt; Pair, enter this code within 15 minutes:</p>"
+            "<p>In the Ledger app: Settings &gt; Plugins &gt; Jago &gt; Pair, enter this code within 15 minutes:</p>"
             f"<p style='font:2em monospace;letter-spacing:.2em'>{code}</p><p>It works once.</p>",
             headers={"cache-control": "no-store"},
         )

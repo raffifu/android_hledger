@@ -1,7 +1,7 @@
 package app.hledgerapp.core
 
 /**
- * Turns the search box text into hledger query arguments without ever running a shell.
+ * Turns the search box text into rledger query arguments without ever running a shell.
  * Quotes work as on the command line ('...' and "..."), and a term may never look like an option,
  * so a query can't become -f /etc/passwd or -o somefile.
  */
@@ -56,7 +56,7 @@ object QueryGuard {
     fun join(terms: List<String>): String = terms.joinToString(" ") { quote(it) }
 }
 
-/** Builds hledger query terms from the filter sheet's choices. Every filter stays visible as text in the search box. */
+/** Builds rledger query terms from the filter sheet's choices. Every filter stays visible as text in the search box. */
 object QueryBuilder {
     /** Regular-expression characters escaped, so an account name matches literally. */
     fun escapeRegex(s: String): String = s.replace(Regex("""[\\.^$|?*+()\[\]{}]""")) { "\\" + it.value }
@@ -88,7 +88,7 @@ object Bql {
     fun literal(s: String): String =
         "'" + s.map { c -> if (c == '\'' || c < ' ') "\\x%02X".format(c.code) else c.toString() }.joinToString("") + "'"
 
-    // A term's value is a regex, as with hledger's; literal() is the only thing between it and the query.
+    // A term's value is a regex, as with rledger's; literal() is the only thing between it and the query.
     private fun matches(column: String, v: String) = "$column ~ ${literal(v)}"
 
     private val TAG = Regex("""[\w/.-]+""")

@@ -1,6 +1,6 @@
 # Setting up the Jago Worker and plugin from scratch
 
-The path from nothing to Jago spending showing up in the hledger app, on NixOS and
+The path from nothing to Jago spending showing up in the Ledger app, on NixOS and
 an Android phone without Google Play services (GrapheneOS is fine). About 30 minutes.
 
 ## What already exists in your accounts
@@ -104,7 +104,7 @@ mail come in over the next few minutes.
 
 1. Install **ntfy** from F-Droid. In Android's settings, set its battery use to
    Unrestricted. You don't need an ntfy account.
-2. Install the hledger app's APK: GitHub > android_hledger > Actions > the latest green
+2. Install the Ledger app's APK: GitHub > android_hledger > Actions > the latest green
    "CI" run on main > Artifacts > `app-release-apk`. Unzip it and install
    `app-release.apk`.
 3. In the app: Settings > Plugins > **Jago**. Turn it on and enter

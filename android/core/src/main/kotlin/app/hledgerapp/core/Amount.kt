@@ -17,7 +17,7 @@ data class AmountStyle(
     val decimalMark: Char = '.',
     val groupSeparator: Char? = null,
     val groupSizes: List<Int> = emptyList(),
-    /** Decimal places hledger would show, or null for "as written". */
+    /** Decimal places rledger would show, or null for "as written". */
     val precision: Int? = null,
 ) {
     companion object {

@@ -93,7 +93,7 @@ object ReminderPolicy {
     fun isFirst(slot: Int, s: ReminderSettings): Boolean = times(s).firstOrNull()?.let { slot <= it } ?: true
 
     /**
-     * Whether a reminder should show. [todayCount] is how many entries are dated today, or null when hledger couldn't
+     * Whether a reminder should show. [todayCount] is how many entries are dated today, or null when rledger couldn't
      * say: then it shows anyway, since a missed reminder is worse than one you didn't need. The first reminder stays quiet
      * when anything is dated today; a later one only when the count went up since the first one counted.
      */

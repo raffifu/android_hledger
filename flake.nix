@@ -58,7 +58,7 @@
       findRoot = ''
         root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
         if [ ! -x "$root/android/gradlew" ]; then
-          echo "Run this from inside the hledger-android-app checkout." >&2
+          echo "Run this from inside the android_hledger checkout." >&2
           exit 1
         fi
       '';

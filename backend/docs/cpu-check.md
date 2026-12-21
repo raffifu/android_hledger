@@ -9,7 +9,7 @@ use) under Node, and in CPython for comparison. Two runs gave these ranges.
 |---|---|---|
 | Parse and classify one small sample mail (1.7 KB) | 1.8 to 2.2 ms | 1.1 ms |
 | Parse one large mail (28 KB, heavy inline CSS and tables) | 5.3 to 6.6 ms | 3 ms |
-| Render a 300-transaction hledger journal | 1.6 ms | |
+| Render a 300-transaction beancount journal | 1.6 ms | |
 | Import the app's domain code | about 300 ms | 30 to 60 ms |
 
 What this means:

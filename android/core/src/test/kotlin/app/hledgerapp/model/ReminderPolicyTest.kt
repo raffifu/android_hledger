@@ -86,7 +86,7 @@ class ReminderPolicyTest {
         assertTrue(ReminderPolicy.shouldNotify(1140, on, todayCount = 0, firstCount = null))
     }
 
-    @Test fun showsAnywayWhenHledgerCantSayOrTheRuleIsOff() {
+    @Test fun showsAnywayWhenRledgerCantSayOrTheRuleIsOff() {
         assertTrue(ReminderPolicy.shouldNotify(720, on, todayCount = null, firstCount = null))
         assertTrue(ReminderPolicy.shouldNotify(720, on.copy(onlyIfNothingToday = false), todayCount = 3, firstCount = null))
     }
