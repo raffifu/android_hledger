@@ -63,7 +63,7 @@ class ScreenModelTest {
         assertTrue(m.rows().any { it.account == "Assets:Bank:BCA" })
     }
 
-    @Ignore("task 4: plain words become a description search") @Test fun registerTakesPlainWordsAsDescription() = runBlocking {
+    @Test fun registerTakesPlainWordsAsDescription() = runBlocking {
         val m = RegisterModel(app(), scope, "Assets:Bank:Jago:Main")
         m.search.value = "superindo"
         m.load()

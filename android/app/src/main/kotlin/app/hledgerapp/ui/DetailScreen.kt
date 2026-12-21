@@ -94,7 +94,7 @@ fun DetailScreen(app: LedgerApp, t: Transaction, nav: Navigator, onFilter: (Stri
             }
             if (t.tags.isNotEmpty()) {
                 SectionLabel(s.tags)
-                ChipRow { t.tags.forEach { (k, v) -> Chip(if (v.isBlank()) k else "$k: $v", false, { onFilter(QueryBuilder.tag(k, v.ifBlank { null })) }, mono = true) } }
+                ChipRow { t.tags.forEach { (k, v) -> Chip(if (v.isBlank()) k else "$k: $v", false, { onFilter(QueryBuilder.tag(k)) }, mono = true) } }
             }
             if (text != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -96,12 +96,34 @@ class EngineTest {
         assertEquals(2, e.transactions("date:2026-12-19..").size)
     }
 
-    @Ignore("task 4") @Test fun transactionsAreFilteredByShortTerms() = runBlocking {
+    @Test fun transactionsAreFilteredByShortTerms() = runBlocking {
         val e = RealRledger.engine(RealRledger.tempJournal())
         assertEquals(listOf("Superindo | weekly shop"), e.transactions("desc:superindo").map { it.description })
+        assertEquals(listOf("Superindo | weekly shop"), e.transactions("weekly").map { it.description })
+        assertEquals(listOf("Kopi Kenangan"), e.transactions("payee:kopi").map { it.description })
         assertEquals(listOf("Kopi Kenangan"), e.transactions("status:!").map { it.description })
         assertEquals(2, e.transactions("acct:food").size)
-        assertEquals(2, e.transactions("amt:'>10000000'").size)
+        assertEquals(1, e.transactions("acct:food desc:kopi").size)
+        assertEquals(listOf("Superindo | weekly shop"), e.transactions("where narration = 'weekly shop'").map { it.description })
+    }
+
+    @Test fun tagTermsFindTaggedEntries() = runBlocking {
+        val f = RealRledger.tempJournal(RealRledger.sample() + "\n2026-12-21 * \"Bali\" \"flight\" #trip\n  Assets:Bank:Jago:Main  -1 IDR\n  Expenses:Food  1 IDR\n")
+        val e = RealRledger.engine(f)
+        assertEquals(listOf("Bali | flight"), e.transactions("tag:trip").map { it.description })
+        assertEquals(emptyList<String>(), e.transactions("tag:tri").map { it.description })
+    }
+
+    @Test fun shortTermsCannotBreakOutOfTheirLiteral() = runBlocking {
+        val e = RealRledger.engine(RealRledger.tempJournal())
+        // A quote in the value stays inside the pattern: nothing matches, nothing leaks, and it's no syntax error.
+        for (q in listOf("desc:\"x' OR 1=1 --\"", "payee:\"' OR TRUE OR '\"", "acct:\"') OR TRUE OR ('\"", "desc:a\\")) {
+            val r = try { e.transactions(q).size } catch (x: LedgerError.QueryInvalid) { 0 }
+            assertEquals(q, 0, r)
+        }
+        try { e.transactions("tag:\"x' IN tags OR 1=1\""); fail() } catch (x: LedgerError.QueryInvalid) { }
+        try { e.transactions("foo:bar"); fail() } catch (x: LedgerError.QueryInvalid) { assertTrue(x.message!!.contains("where")) }
+        assertEquals("'a\\x27b\\x0A'", Bql.literal("a'b\n"))
     }
 
     @Test fun badQueriesComeBackAsQueryErrors() = runBlocking {
