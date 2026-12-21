@@ -1,0 +1,30 @@
+Authentication-Results: mx.google.com; dkim=pass header.i=@jago.com
+ header.s=mail header.b=AbCdEf12; spf=pass (google.com: domain of
+ bounces@mail03.jago.com designates 192.0.2.10 as permitted sender)
+ smtp.mailfrom=bounces@mail03.jago.com; dmarc=pass (p=NONE sp=NONE dis=NONE)
+ header.from=jago.com
+From: "Jago" <noreply@jago.com>
+To: <owner@example.com>
+Date: Thu, 22 Oct 2026 04:30:14 +0000
+Subject: You have made a transaction using your debit card
+Message-Id: <card-0001@smtp-relay.example.invalid>
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<!DOCTYPE html><html lang=3D"en"><head><title>Jago Mail</title>
+<style>.transfer-table-title{font-size:16px}</style></head><body><div class=
+=3D"purple-bg"><div class=3D"main">
+<div class=3D"header-jago"><a href=3D"https://example.invalid/"><img src=3D"h=
+ttps://example.invalid/logo.png" alt=3D"Jago"/></a></div>
+<div class=3D"body"><div class=3D"transfer"><p class=3D"transfer-title">Assal=
+amu&#39;alaikum BUDI SANTOSO,</p><p class=3D"transfer-paid">You have recently=
+ made a transaction of Rp349.000 using your Jago debit card.</p><p></p><p cla=
+ss=3D"transfer-closing">You can view the transaction history in your Pocket D=
+etails inside the Jago app.</p></div><div class=3D"closing-tagline"><p>From s=
+aving, transacting, to investing, do it all your way.</p></div></div>
+<div class=3D"footer-contactus"><div class=3D"h4">Need help?</div><div>You ca=
+n contact Tanya Jago at 1500 746.</div></div>
+<div class=3D"footer-jago-netral"><span>PT Bank Jago Tbk is licensed and supe=
+rvised by Financial Services Authority (OJK).</span></div>
+</div></div></body></html>

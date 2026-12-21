@@ -6,3 +6,13 @@ build/
 local.properties
 *.apk
 prebuilt/
+# Jago Worker (backend/)
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+.venv-workers/
+python_modules/
+node_modules/
+.wrangler/
+.dev.vars

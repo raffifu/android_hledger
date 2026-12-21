@@ -1,0 +1,35 @@
+Authentication-Results: mx.google.com; dkim=pass header.i=@jago.com
+ header.s=mail header.b=AbCdEf12; spf=pass (google.com: domain of
+ bounces@mail03.jago.com designates 192.0.2.10 as permitted sender)
+ smtp.mailfrom=bounces@mail03.jago.com; dmarc=pass (p=NONE sp=NONE dis=NONE)
+ header.from=jago.com
+From: "Jago" <noreply@jago.com>
+To: <owner@example.com>
+Date: Tue, 01 Dec 2026 03:00:00 +0000
+Subject: You have made a brand new kind of payment
+Message-Id: <unknown-0001@smtp-relay.example.invalid>
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<!DOCTYPE html><html lang=3D"en"><head><title>Jago Mail</title>
+<style>.transfer-table-title{font-size:16px}</style></head><body><div class=
+=3D"purple-bg"><div class=3D"main">
+<div class=3D"header-jago"><a href=3D"https://example.invalid/"><img src=3D"h=
+ttps://example.invalid/logo.png" alt=3D"Jago"/></a></div>
+<div class=3D"body"><div class=3D"transfer"><p class=3D"transfer-title">Assal=
+amu&#39;alaikum BUDI SANTOSO,</p><p class=3D"transfer-paid">Here are the deta=
+ils:</p><p></p><table class=3D"transfer-rectangle"><tbody><tr><td><p class=3D=
+"transfer-grey-font">Transaction Summary</p></td><td>=C2=A0</td><td rowspan=
+=3D"5"><img src=3D"https://example.invalid/chill.png"/></td></tr><tr><td vali=
+gn=3D"top"><p class=3D"transfer-table-title">Amount</p></td><td valign=3D"top=
+"><p class=3D"transfer-table-content">Rp12.000</p></td></tr><tr><td valign=3D=
+"top"><p class=3D"transfer-table-title">Transaction Date</p></td><td valign=
+=3D"top"><p class=3D"transfer-table-content">01 December 2026 10:00 WIB</p></=
+td></tr></tbody></table></div><div class=3D"closing-tagline"><p>From saving, =
+transacting, to investing, do it all your way.</p></div></div>
+<div class=3D"footer-contactus"><div class=3D"h4">Need help?</div><div>You ca=
+n contact Tanya Jago at 1500 746.</div></div>
+<div class=3D"footer-jago-netral"><span>PT Bank Jago Tbk is licensed and supe=
+rvised by Financial Services Authority (OJK).</span></div>
+</div></div></body></html>
