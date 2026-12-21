@@ -77,10 +77,4 @@ class HledgerJsonTest {
         val rows = HledgerJson.balance(fixture("bal.json"))
         assertTrue(rows.any { it.account == "assets:bank:bca" && q(it.balance) == BigDecimal("32500000") })
     }
-
-    @Test fun findsFileAndLineInErrors() {
-        val (file, line) = HledgerErrors.location("hledger: Error: /sdcard/Ledger/2026.journal:214:5:\n  | ...")
-        assertEquals("/sdcard/Ledger/2026.journal", file)
-        assertEquals(214, line)
-    }
 }

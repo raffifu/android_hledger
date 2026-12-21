@@ -9,6 +9,12 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 /** What went wrong, in terms the screens can act on. hledger's own message is kept word for word. */
@@ -16,7 +22,7 @@ sealed class LedgerError(message: String) : Exception(message) {
     /** The search box text: hledger couldn't read it, or the guard refused it. */
     class QueryInvalid(message: String, val reason: QueryGuard.Reason? = null) : LedgerError(message)
 
-    /** The journal itself doesn't read cleanly (parse error, failed balance assertion, strict check). */
+    /** The journal itself doesn't read cleanly (parse error, unbalanced entry, undeclared account, failed balance assertion). */
     class JournalInvalid(message: String, val file: String?, val line: Int?) : LedgerError(message)
 
     class Timeout(message: String) : LedgerError(message)
@@ -36,7 +42,7 @@ data class Health(
     val error: LedgerError.JournalInvalid?,
 )
 
-/** The six read operations of the spec, plus the strict check that guards every save. */
+/** The six read operations of the spec, plus the check that guards every save. */
 interface LedgerEngine {
     suspend fun health(): Health
     suspend fun recap(period: Period): Recap
@@ -44,8 +50,8 @@ interface LedgerEngine {
     suspend fun register(account: String, query: String): List<RegisterRow>
     suspend fun accounts(): List<AccountInfo>
     suspend fun payees(): List<String>
-    /** Runs `hledger -s check` on [journal] (which may be a candidate file) and returns the error, if any. */
-    suspend fun check(journal: File, strict: Boolean = true): LedgerError.JournalInvalid?
+    /** Runs `rledger check` on [journal] (which may be a candidate file) and returns the error, if any. Beancount is always strict. */
+    suspend fun check(journal: File): LedgerError.JournalInvalid?
     /** Reads [journal] with `print`, for verifying a candidate after writing it. */
     suspend fun printFile(journal: File, query: List<String> = emptyList()): List<Transaction>
     /** Forget cached answers, for example after a sync. */
@@ -53,19 +59,33 @@ interface LedgerEngine {
 }
 
 object HledgerErrors {
-    // hledger: Error: /path/to/2026.journal:214:5:
-    private val locRe = Regex("""(?:^|\s)((?:/|\./)?[^\s:]+\.(?:journal|j|hledger|ledger|timeclock|timedot|csv|prices?)):(\d+)(?::(\d+))?""")
-
-    fun location(stderr: String): Pair<String?, Int?> {
-        val m = locRe.find(stderr) ?: return null to null
-        return m.groupValues[1] to m.groupValues[2].toIntOrNull()
-    }
-
-    /** hledger's message without the "hledger: Error:" prefix and without trailing blank lines. */
+    /** The engine's message without an "Error:" prefix and without trailing blank lines. */
     fun clean(stderr: String): String =
         stderr.trim()
-            .removePrefix("hledger: Error:").removePrefix("hledger:").removePrefix("Error:")
+            .removePrefix("hledger: Error:").removePrefix("hledger:").removePrefix("error:").removePrefix("Error:")
             .trim()
+}
+
+/** Reads `rledger check -f json` and `rledger query -f json` output that health and check need. */
+object RledgerJson {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /** The first error's file and line, with every error message; null when there is no error. */
+    fun checkError(stdout: String): LedgerError.JournalInvalid? {
+        val errors = json.parseToJsonElement(stdout).jsonObject["diagnostics"]!!.jsonArray
+            .map { it.jsonObject }
+            .filter { it["severity"]?.jsonPrimitive?.contentOrNull == "error" }
+        val first = errors.firstOrNull() ?: return null
+        return LedgerError.JournalInvalid(
+            errors.joinToString("\n") { it["message"]!!.jsonPrimitive.content },
+            first["file"]?.jsonPrimitive?.contentOrNull,
+            first["line"]?.jsonPrimitive?.intOrNull,
+        )
+    }
+
+    /** The first column of every row, for one-column queries. */
+    fun column(stdout: String): List<String> =
+        json.parseToJsonElement(stdout).jsonObject["rows"]!!.jsonArray.mapNotNull { it.jsonArray[0].jsonPrimitive.contentOrNull }
 }
 
 /**
@@ -73,7 +93,7 @@ object HledgerErrors {
  * reshapes JSON. Results are cached until any journal file changes.
  */
 class LocalLedgerEngine(
-    private val runner: HledgerRunner,
+    private val runner: LedgerRunner,
     private val journal: () -> File,
     private val timeoutMillis: Long = 20_000,
     maxParallel: Int = 2,
@@ -112,9 +132,9 @@ class LocalLedgerEngine(
             try {
                 runner.run(args, timeoutMillis)
             } catch (e: TimeoutException) {
-                throw LedgerError.Timeout(e.message ?: "hledger timed out")
+                throw LedgerError.Timeout(e.message ?: "rledger timed out")
             } catch (e: java.io.IOException) {
-                throw LedgerError.EngineUnavailable("couldn't start hledger: ${e.message}", e)
+                throw LedgerError.EngineUnavailable("couldn't start rledger: ${e.message}", e)
             }
         }
         if (interruptible) runInterruptible(Dispatchers.IO) { block() } else withContext(Dispatchers.IO) { block() }
@@ -155,30 +175,33 @@ class LocalLedgerEngine(
     }
 
     override suspend fun health(): Health {
-        // Nothing changed since the last check: no hledger run at all. A changed include line changes the
+        // Nothing changed since the last check: no rledger run at all. A changed include line changes the
         // main file, so the stamp also catches a new or removed file.
         healthCache?.let { (k, h) -> if (k == stamp()) return h }
         // files first: it tells us which files to watch.
-        val filesRun = exec(base() + listOf("files"))
-        if (filesRun.exitCode == 0) {
-            knownFiles = HledgerText.lines(filesRun.stdout).map { File(it) }
-        }
+        // shortcut: an included file with no entries (only options or comments) is not listed; fine for change watching.
+        val filesRun = exec(listOf("query", "-q", "-f", "json", journal().absolutePath, "SELECT DISTINCT filename FROM #entries"))
+        val files = (listOf(journal().absolutePath) + if (filesRun.exitCode == 0) RledgerJson.column(filesRun.stdout) else emptyList()).distinct()
+        knownFiles = files.map { File(it) }
         val key = stamp()
         healthCache?.let { (k, h) -> if (k == key) return h }
-        val version = cachedVersion ?: exec(listOf("--version")).let { HledgerText.version(it.stdout) }.also { cachedVersion = it }
-        val error = check(journal(), strict = true)
-        val files = if (filesRun.exitCode == 0) HledgerText.lines(filesRun.stdout) else listOf(journal().absolutePath)
+        // rledger --version prints "rledger 0.25.0".
+        val version = cachedVersion ?: exec(listOf("--version")).stdout.trim().removePrefix("rledger").trim().also { cachedVersion = it }
+        val error = check(journal())
         val h = Health(version, files, error)
         healthCache = key to h
         return h
     }
 
-    override suspend fun check(journal: File, strict: Boolean): LedgerError.JournalInvalid? {
-        val args = base(journal) + (if (strict) listOf("-s") else emptyList()) + listOf("check")
-        val r = exec(args)
+    override suspend fun check(journal: File): LedgerError.JournalInvalid? {
+        val r = exec(listOf("check", "-f", "json", journal.absolutePath))
         if (r.exitCode == 0) return null
-        val (file, line) = HledgerErrors.location(r.stderr)
-        return LedgerError.JournalInvalid(HledgerErrors.clean(r.stderr).ifEmpty { "hledger check failed" }, file, line)
+        // Exit 2 (file not found) prints plain text, not JSON.
+        val parsed = runCatching { RledgerJson.checkError(r.stdout) }.getOrNull()
+        return parsed ?: LedgerError.JournalInvalid(
+            HledgerErrors.clean(r.stderr.ifBlank { r.stdout }).ifEmpty { "rledger check failed with code ${r.exitCode}" },
+            journal.absolutePath, null,
+        )
     }
 
     override suspend fun recap(period: Period): Recap = coroutineScope {
