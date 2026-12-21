@@ -42,7 +42,7 @@ The app never adds up or converts amounts itself: every figure on screen is hled
   day on the same account shows as "Looks already added". If hledger refuses a save, the proposal stays in the inbox
   with hledger's message.
 - **Jago plugin**: Bank Jago transactions from the Jago Worker
-  ([raffifu/jago-spending-tracker](https://github.com/raffifu/jago-spending-tracker)), which reads Jago's mails.
+  in `backend/`, which reads Jago's mails. Its setup and deploy steps are in `backend/README.md`.
   Pair once with a code, map each pocket and category to your journal's accounts (Declare missing accounts adds
   `account` lines through the strict check), and turn on instant alerts with the **ntfy** app from F-Droid as the
   UnifiedPush distributor. Wake-ups carry only the word `sync`; details come over HTTPS with the phone's own token.
@@ -112,6 +112,7 @@ there runs the core tests), for places where Google's Maven repository can't be 
 - `android/plugin-api`: the plugin contract, plain Kotlin: plugins, proposals, the inbox, the doubles check. The core's
   `plugins/PluginHost.kt` runs plugins and is the only place that turns a proposal into an entry.
 - `android/plugins/jago`: the Jago plugin (an Android library): the Worker's API, the account map, UnifiedPush.
+- `backend`: the Jago Worker (Cloudflare Python Worker) the plugin talks to. Setup in `backend/README.md`.
 - `nix/hledger-2.nix`: overlay that takes hledger 2.0 from Hackage (nixpkgs has 1.52.4).
 
 ## Notes

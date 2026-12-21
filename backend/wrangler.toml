@@ -1,0 +1,47 @@
+name = "jago-spending-tracker"
+main = "src/entry.py"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["python_workers"]
+
+# One cron for everything, because the free plan allows 5 Cron Triggers per account.
+# Every 2 minutes it renews the Gmail watch when due and parses mail a push missed.
+[triggers]
+crons = ["*/2 * * * *"]
+
+[vars]
+# Personal values are secrets, so they stay out of git (`uv run pywrangler secret put NAME`):
+#   OWNER_EMAILS         the Gmail address the Jago mails arrive at; only it can be connected
+#   OWNER_NAMES          your name exactly as Jago prints it, so transfers to your own accounts count as internal
+#   OWNER_ACCOUNT_LAST4  last 4 digits of your own accounts at other banks, comma separated (optional)
+# "asset": cash withdrawals go to assets:cash. "spending": they ask for a category.
+CASH_MODE = "asset"
+# Mails parsed per request. Keep it at 1 on the free plan (10 ms CPU per request).
+MAILS_PER_RUN = "1"
+# The Gmail label your existing Jago filter applies.
+GMAIL_LABEL = "Jago"
+PUBLIC_URL = "https://jago-spending-tracker.raffifebriandikau.workers.dev"
+PUBSUB_TOPIC = "projects/jago-spending-tracker/topics/jago-gmail"
+PUBSUB_SERVICE_ACCOUNT = "jago-push@jago-spending-tracker.iam.gserviceaccount.com"
+# The OAuth client ID is not a secret (it shows in every Google sign-in link).
+GOOGLE_CLIENT_ID = "466104750553-jc34hd1s5pr1pe65e6dmmgm23qubhog1.apps.googleusercontent.com"
+# Push servers a phone's UnifiedPush endpoint may be on (comma separated). Add your own ntfy server here.
+PUSH_HOSTS = "ntfy.sh"
+# Secrets, set with `uv run pywrangler secret put NAME` (never commit them):
+#   GOOGLE_CLIENT_SECRET, ADMIN_TOKEN, and the three above
+
+[[d1_databases]]
+binding = "DB"
+database_name = "jago"
+database_id = "a86cb2a5-9519-4b25-9b60-5eb2a5d500b5"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "793247604cd5447399d0fd122c837526"
+
+[[r2_buckets]]
+binding = "RAW_MAIL"
+bucket_name = "jago-raw-mail"
+
+[observability]
+enabled = true
