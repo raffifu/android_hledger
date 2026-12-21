@@ -25,7 +25,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Ignore
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
@@ -70,18 +69,19 @@ class PluginHostTest {
         tags = listOf(Tag("method", "qris")), detail = "QRIS",
     )
 
-    @Ignore("task 6: needs jago metadata, BQL reads of it and open lines") @Test fun autoProposalIsWrittenOnceWithTags() = runBlocking {
+    @Test fun autoProposalIsWrittenOnceWithTags() = runBlocking {
         val (app, host, plugin) = setup()
         plugin.next = listOf(spend("T1", 45000, "Expenses:Food:Eating-Out"))
         host.sync(plugin)
         val text = app.mainJournal()!!.readText()
-        assertTrue(text, text.contains("2026-12-20 Warung Contoh  ; jago:T1, method:qris"))
-        assertTrue(text, text.contains("45000 IDR"))
+        assertTrue(text, text.contains("2026-12-20 * \"Warung Contoh\" \"\"\n  jago: \"T1\"\n  method: \"qris\"\n"))
+        assertTrue(text, text.contains("  Expenses:Food:Eating-Out  45000 IDR"))
+        assertTrue(text, !text.contains("#"))
         assertTrue(host.items.value.isEmpty())
         assertEquals(listOf("T1" to Resolution.Written), plugin.resolved)
-        // The server didn't hear and offers it again: the journal's tag wins, nothing is written twice.
+        // The server didn't hear and offers it again: the journal metadata wins, nothing is written twice.
         host.sync(plugin)
-        assertEquals(1, Regex("jago:T1").findAll(app.mainJournal()!!.readText()).count())
+        assertEquals(1, Regex("jago: \"T1\"").findAll(app.mainJournal()!!.readText()).count())
         assertEquals(2, plugin.resolved.size)
     }
 
@@ -99,7 +99,7 @@ class PluginHostTest {
         assertTrue(host.items.value.isEmpty())
     }
 
-    @Ignore("task 6: needs jago metadata, BQL reads of it and open lines") @Test fun handTypedEntryLooksAlreadyAdded() = runBlocking {
+    @Test fun handTypedEntryLooksAlreadyAdded() = runBlocking {
         val (_, host, plugin) = setup()
         // The fixture has Superindo, Rp412.000 from assets:bank:jago:main on 2026-12-19, typed by hand.
         plugin.next = listOf(spend("T3", 412000, "Expenses:Food:Groceries", date = "2026-12-20"))
@@ -111,19 +111,26 @@ class PluginHostTest {
         assertEquals(listOf("T3" to Resolution.AlreadyInJournal), plugin.resolved)
     }
 
-    @Ignore("task 6: needs jago metadata, BQL reads of it and open lines") @Test fun undeclaredAccountFailsUntilDeclared() = runBlocking {
+    @Test fun undeclaredAccountFailsUntilDeclared() = runBlocking {
         val (app, host, plugin) = setup()
         plugin.next = listOf(spend("T4", 15000, "expenses:charity", date = "2026-12-21"))
         host.sync(plugin)
         val item = host.items.value.single()
         assertEquals(ItemState.Failed, item.state)
-        assertTrue(item.message!!.contains("expenses:charity"))
-        assertTrue(!app.mainJournal()!!.readText().contains("jago:T4"))
+        assertTrue(item.message!!.contains("Expenses:Charity"))
+        assertTrue(!app.mainJournal()!!.readText().contains("jago: \"T4\""))
         val declared = app.declareAccounts(listOf("expenses:charity"))
         assertTrue(declared.toString(), declared is AddOutcome.Saved)
         host.sync(plugin)
         assertTrue(host.items.value.isEmpty())
-        assertTrue(app.mainJournal()!!.readText().contains("account expenses:charity"))
-        assertTrue(app.mainJournal()!!.readText().contains("jago:T4"))
+        assertTrue(app.mainJournal()!!.readText().contains("2000-01-01 open Expenses:Charity\n"))
+        assertTrue(app.mainJournal()!!.readText().contains("jago: \"T4\""))
+    }
+
+    @Test fun lowercaseAccountsAreWrittenCapitalised() = runBlocking {
+        val (app, host, plugin) = setup()
+        plugin.next = listOf(spend("T5", 9000, "expenses:food:groceries", date = "2026-12-21").copy(account = "assets:bank:jago:main"))
+        host.sync(plugin)
+        assertTrue(app.mainJournal()!!.readText().contains("  Expenses:Food:Groceries  9000 IDR\n  Assets:Bank:Jago:Main\n"))
     }
 }

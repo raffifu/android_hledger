@@ -47,11 +47,11 @@ class ModelTest {
         val today = LocalDate.of(2026, 12, 20)
         assertEquals(emptyList<Any>(), f.problems(today, "IDR", rp))
         assertEquals(
-            "2026-12-20 * \"Kopi Kenangan\" \"less sugar\"\n  expenses:food:eating-out  45000 IDR\n  assets:ewallet:gopay\n",
+            "2026-12-20 * \"Kopi Kenangan\" \"less sugar\"\n  Expenses:Food:Eating-out  45000 IDR\n  Assets:Ewallet:Gopay\n",
             f.copy(note = "less sugar").preview(today, "IDR", rp),
         )
         val inc = f.copy(kind = TxnKind.Income, category = "revenue:salary", account = "assets:bank:bca", date = DateChoice.Yesterday, status = Status.Cleared)
-        assertTrue(inc.copy(status = Status.Pending).preview(today, "IDR", rp).startsWith("2026-12-19 ! \"Kopi Kenangan\" \"\"\n  assets:bank:bca"))
+        assertTrue(inc.copy(status = Status.Pending).preview(today, "IDR", rp).startsWith("2026-12-19 ! \"Kopi Kenangan\" \"\"\n  Assets:Bank:Bca"))
         val split = f.startSplit().copy(lines = listOf(SplitLine("expenses:food:eating-out"), SplitLine("expenses:food:groceries", "5.000"), SplitLine("assets:ewallet:gopay")))
         assertEquals(3, split.draft(today, "IDR", rp).postings.size)
         assertEquals(BigDecimal("5000"), split.draft(today, "IDR", rp).postings[1].amount!!.quantity)

@@ -191,12 +191,12 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text(name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                                 Mono(account, color = c.fg, size = 12)
-                                if (names.isNotEmpty() && account !in names) Text(s.notDeclared, color = c.pending, style = MaterialTheme.typography.bodySmall)
+                                if (names.isNotEmpty() && names.none { it.equals(account, true) }) Text(s.notDeclared, color = c.pending, style = MaterialTheme.typography.bodySmall)
                             }
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = c.fg2)
                         }
                     }
-                    val missing = rows.map { it.first.third }.filter { names.isNotEmpty() && it !in names }.distinct()
+                    val missing = rows.map { it.first.third }.filter { names.isNotEmpty() && names.none { n -> n.equals(it, true) } }.distinct()
                     if (missing.isNotEmpty()) {
                         Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
                             TonalButton(s.declareMissing(missing.size)) {

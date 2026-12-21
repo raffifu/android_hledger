@@ -13,6 +13,8 @@ data class EntryDraft(
     val narration: String = "",
     /** Written as `#tag` on the first line. */
     val tags: List<String> = emptyList(),
+    /** Written as `key: "value"` lines under the first line (the plugin's `jago: "<id>"`). */
+    val meta: List<Pair<String, String>> = emptyList(),
     val postings: List<DraftPosting>,
 )
 
@@ -20,6 +22,9 @@ data class EntryDraft(
 enum class DraftProblem { NoAmount, MissingAccount, SameAccount, TooFewPostings, TooManyBlanks, BadAccountName }
 
 object JournalWriter {
+    /** Each segment starts with a capital, as beancount needs: `expenses:food` is written `Expenses:Food`. */
+    fun account(name: String): String = name.trim().split(":").joinToString(":") { it.replaceFirstChar(Char::uppercaseChar) }
+
     private val badAccount = Regex("""\s|[;"]""")
 
     fun problems(d: EntryDraft): List<DraftProblem> {
@@ -51,13 +56,14 @@ object JournalWriter {
                 if (tag.isNotEmpty()) append(" #").append(tag)
             }
         }
-        val ps = d.postings.filter { it.account.isNotBlank() }
-        val width = (ps.maxOfOrNull { it.account.trim().length } ?: 0) + 2
+        val ps = d.postings.filter { it.account.isNotBlank() }.map { it.copy(account = account(it.account)) }
+        val width = (ps.maxOfOrNull { it.account.length } ?: 0) + 2
+        val meta = d.meta.map { (k, v) -> "  $k: ${string(v)}" }
         val lines = ps.map { p ->
-            val acct = p.account.trim()
+            val acct = p.account
             if (p.amount == null) "  $acct" else "  " + acct.padEnd(width) + AmountFormat.journal(p.amount)
         }
-        return (listOf(head) + lines).joinToString("\n") + "\n"
+        return (listOf(head) + meta + lines).joinToString("\n") + "\n"
     }
 
     /** Text to append to an existing file: one blank line between the file's last entry and the new one. */

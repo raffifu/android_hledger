@@ -22,7 +22,7 @@ data class Tag(val name: String, val value: String)
 @Serializable
 data class Proposal(
     val pluginId: String,
-    /** Unique within the plugin, and the value of the plugin's tag on the entry: `jago:<id>`. */
+    /** Unique within the plugin, and the value of the plugin's metadata on the entry: `jago: "<id>"`. */
     val id: String,
     /** Local date, yyyy-mm-dd. */
     val date: String,
@@ -36,7 +36,7 @@ data class Proposal(
     val target: String? = null,
     /** Buttons, likeliest first. The notification shows the first two and Other. */
     val choices: List<Choice> = emptyList(),
-    /** Tags besides the plugin's own id tag, for example method:qris. */
+    /** Metadata besides the plugin's own id, for example method:qris. */
     val tags: List<Tag> = emptyList(),
     /** Short text after the amount on the notification: "QRIS". */
     val detail: String = "",
@@ -49,8 +49,6 @@ data class Proposal(
 ) {
     val key: String get() = "$pluginId:$id"
 
-    /** The entry's comment: `jago:01JFX7Q2, method:qris`, which hledger reads as tags. */
-    fun comment(): String = (listOf(Tag(pluginId, id)) + tags).joinToString(", ") { "${it.name}:${clean(it.value)}" }
-
-    private fun clean(v: String) = v.replace(Regex("""[,;\r\n\t]"""), " ").trim()
+    /** The entry's metadata lines: `jago: "01JFX7Q2"`, then `method: "qris"`. */
+    fun meta(): List<Pair<String, String>> = (listOf(Tag(pluginId, id)) + tags).map { it.name to it.value }
 }
