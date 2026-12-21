@@ -1,6 +1,15 @@
 package app.hledgerapp.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -84,38 +93,34 @@ fun TransactionsScreen(app: LedgerApp, model: TransactionsModel, nav: Navigator)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val journalError = (health as? Load.Ready)?.value?.error
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(s.transactions) {
             SyncBadge(app) { nav.push(Route.Settings) }
-            if (journalError == null) IconButton(onClick = { nav.push(Route.Add()) }) { Icon(Icons.Filled.Add, contentDescription = s.addTransaction) }
             SettingsButton(nav)
         }
         Column(Modifier.padding(horizontal = 16.dp)) {
             OutlinedTextField(
                 value = draft, onValueChange = { model.draft.value = it },
-                label = { Text(s.hledgerQuery) },
                 placeholder = { Mono(s.queryPlaceholder) },
-                textStyle = Ledger.monoStyle.copy(color = c.fg),
+                textStyle = Ledger.monoStyle.copy(color = c.fg, fontSize = 14.sp),
                 singleLine = true,
                 isError = queryError != null,
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
-                    Row {
-                        IconButton(onClick = { model.submit() }) { Icon(Icons.Filled.Search, contentDescription = s.runQuery) }
-                        IconButton(onClick = { sheet = true }) { Icon(Icons.Outlined.Tune, contentDescription = s.filters) }
-                    }
-                },
+                trailingIcon = { IconButton(onClick = { sheet = true }) { Icon(Icons.Outlined.Tune, contentDescription = s.filters) } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Search, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onSearch = { model.submit() }),
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = c.s1, focusedContainerColor = c.s1),
+                shape = RoundedCornerShape(28.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    unfocusedContainerColor = c.s2, focusedContainerColor = c.s2, errorContainerColor = c.s2, unfocusedBorderColor = c.s2,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
+            Text(s.searchHint, color = c.fg2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             if (queryError != null) {
-                Spacer(Modifier.size(8.dp))
                 Notice(s.queryErrorTitle, s.queryErrorKeep, mono = queryError, tone = Tone.Error)
+                Spacer(Modifier.size(8.dp))
             }
-            Spacer(Modifier.size(10.dp))
             ChipRow {
                 settings.savedSearches.forEach { ss ->
                     Chip(ss.name, ss.query == query, { model.run(if (ss.query == query) "" else ss.query) })
@@ -146,19 +151,25 @@ fun TransactionsScreen(app: LedgerApp, model: TransactionsModel, nav: Navigator)
                 }
             }
             else -> {
-                Text(s.count(list.size), color = c.fg2, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                Text(s.count(list.size), color = c.fg2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 val page = list.take(shown)
                 val groups = page.groupBy { it.date }
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                     groups.forEach { (day, txns) ->
                         item(key = "h$day") {
                             Text(
-                                Fmt.dayLabel(day, today, s), style = MaterialTheme.typography.labelLarge, color = c.fg2,
-                                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp),
+                                Fmt.dayLabel(day, today, s).uppercase(), style = MaterialTheme.typography.labelMedium, color = c.primary,
+                                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
                             )
                         }
-                        items(txns, key = { "t${it.start?.file}:${it.start?.line}:${it.index}" }) { t ->
-                            TxnLine(t, accounts, s) { nav.push(Route.Detail(t)) }
+                        // One white card per day, hairlines between the rows.
+                        item(key = "c$day") {
+                            Column(Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).background(c.s1)) {
+                                txns.forEachIndexed { i, t ->
+                                    if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = c.s2)
+                                    TxnLine(t, accounts, s) { nav.push(Route.Detail(t)) }
+                                }
+                            }
                         }
                     }
                     if (list.size > shown) item {
@@ -169,6 +180,14 @@ fun TransactionsScreen(app: LedgerApp, model: TransactionsModel, nav: Navigator)
                 }
             }
         }
+    }
+    if (journalError == null) {
+        FloatingActionButton(
+            onClick = { nav.push(Route.Add()) }, shape = RoundedCornerShape(16.dp),
+            containerColor = c.primaryContainer, contentColor = c.onPrimaryContainer,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        ) { Icon(Icons.Filled.Add, contentDescription = s.addTransaction) }
+    }
     }
 
     if (sheet) FilterSheet(app, onDismiss = { sheet = false }) { q -> sheet = false; model.run(q) }
@@ -206,18 +225,28 @@ fun TxnLine(t: Transaction, accounts: List<app.hledgerapp.core.AccountInfo>, s: 
         TxnKind.Transfer -> Fmt.amount(sum.amount, SignMode.None) to c.fg2
         TxnKind.Spending -> Fmt.amount(sum.amount, SignMode.None) to c.fg
     }
+    val avatarBg = if (t.status == Status.Pending) c.pendingContainer else c.primaryContainer
+    val avatarFg = if (t.status == Status.Pending) c.pending else c.onPrimaryContainer
+    val title = t.payee.ifBlank { t.description }
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusMark(t.status, s)
+        // A pending entry gets the amber avatar, so it still stands out without the old status mark.
+        Box(
+            Modifier.size(40.dp).background(avatarBg, CircleShape).semantics { contentDescription = Fmt.statusLabel(t.status, s) },
+            contentAlignment = Alignment.Center,
+        ) { Text(title.take(1).uppercase(), color = avatarFg, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(t.payee.ifBlank { t.description }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(line, color = c.fg2, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(t.note.ifBlank { line }, color = c.fg2, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
-        Text(amount, style = Ledger.numberStyle, color = color)
+        Column(horizontalAlignment = Alignment.End) {
+            Text(amount, style = Ledger.numberStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = color)
+            if (lead.isNotEmpty()) Text(lead, color = c.fg2, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal), maxLines = 1)
+        }
     }
 }
 
