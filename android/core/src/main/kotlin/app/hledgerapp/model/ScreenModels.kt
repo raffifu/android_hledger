@@ -104,8 +104,6 @@ class TransactionsModel(private val app: LedgerApp, private val scope: Coroutine
 
     fun dropLast() = run(QueryGuard.join(terms().dropLast(1)))
 
-    fun suggestion(): String? = QueryBuilder.suggestDescription(terms())?.let { QueryGuard.join(it) }
-
     fun saveSearch(name: String) = app.updateSettings { s ->
         if (s.savedSearches.any { it.query == query.value }) s
         else s.copy(savedSearches = s.savedSearches + SavedSearch(name, query.value))
@@ -121,7 +119,6 @@ data class Filters(
     val status: Status? = null,
     val tag: String = "",
     val description: String = "",
-    val amountAtLeast: String = "",
 ) {
     fun terms(): List<String> = listOfNotNull(
         period.takeIf { it.isNotBlank() }?.let { "date:$it" },
@@ -129,7 +126,6 @@ data class Filters(
         status?.let { QueryBuilder.status(it) },
         tag.takeIf { it.isNotBlank() }?.let { QueryBuilder.tag(it) },
         QueryBuilder.description(description),
-        QueryBuilder.amountAtLeast(amountAtLeast),
     )
 
     fun query(): String = QueryGuard.join(terms())
@@ -146,15 +142,7 @@ class RegisterModel(private val app: LedgerApp, private val scope: CoroutineScop
         job = scope.launch {
             val last = rows.value as? Load.Ready
             if (last == null) _rows.value = Load.Loading
-            // The search box takes plain words for descriptions, or hledger terms.
-            val q = search.value.trim().let { t ->
-                when {
-                    t.isEmpty() -> ""
-                    t.contains(':') -> t
-                    else -> QueryBuilder.description(t) ?: ""
-                }
-            }
-            _rows.value = runCatching { app.engine().register(account, q) }
+            _rows.value = runCatching { app.engine().register(account, search.value.trim()) }
                 .fold({ Load.Ready(it) }, { Load.Failed(it, last) })
         }
     }

@@ -11,9 +11,10 @@ The app never adds up or converts amounts itself: every figure on screen is hled
 - **Accounts**: net worth (`hledger bs`), the balance sheet tree (`hledger bse --tree`) and this
   month's revenue and expenses (`hledger is`), with This month, This year, All time and custom periods.
   Tap an account for its register (`hledger aregister`) with the running balance.
-- **Transactions**: newest first, grouped by day. The search box takes a raw hledger query
-  (`desc:grab date:thismonth`), and the filter sheet writes the same terms for you. Queries that
-  hledger can't read show hledger's message and keep the last good results. Saved searches as chips.
+- **Transactions**: newest first, grouped by day. The search box takes short terms
+  (`desc:grab acct:Food date:thismonth tag:trip status:!`; plain words match the description; a search
+  starting with `where ` is passed to rledger as raw BQL), and the filter sheet writes the same terms for you. Queries that
+  rledger can't read show rledger's message and keep the last good results. Saved searches as chips.
 - **Detail**: postings, tags, the entry's own lines from the journal file, copy, and "more like this".
 - **Add**: Spending, Income or Transfer, the amount, two rows of account chips taken from your journal,
   an optional description (recent payees fill in the accounts), date chips. More options has status,
