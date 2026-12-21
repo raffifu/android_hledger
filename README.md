@@ -39,7 +39,7 @@ The app never adds up or converts amounts itself: every figure on screen is rled
 - **Plugins** (Settings > Plugins): other places entries come from, compiled into the same APK and off until you
   switch them on. A plugin never writes the journal: it hands the app proposals, which wait in the **Inbox** (its count
   shows on Transactions) and as notifications with up to three buttons. A button saves in the background through the
-  same strict check, read-back, backup and git push as the Add screen; Other opens Add filled in. Each entry carries the
+  same strict check, backup and git push as the Add screen; Other opens Add filled in. Each entry carries the
   plugin's tag (`jago:<id>`), so nothing is written twice, and an entry you typed by hand with the same amount within a
   day on the same account shows as "Looks already added". If rledger refuses a save, the proposal stays in the inbox
   with rledger's message.

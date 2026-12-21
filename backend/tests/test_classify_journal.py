@@ -88,19 +88,35 @@ def test_journal_text():
 ODD = txn(9, 1000, counterparty='Toko "Q" \\ B', note="line\ntwo")
 
 
+def test_empty_partner_or_bank_slug_falls_back_to_the_parent_account():
+    t = [
+        txn(1, 1000, fixed_account="assets:ewallet", partner="!!!"),
+        txn(2, 1000, fixed_account="assets:other-bank", counterparty_bank="--"),
+    ]
+    j = render_journal(t, CATS)
+    assert "  Assets:Ewallet  1000 IDR" in j and "  Assets:Other-bank  1000 IDR" in j
+    assert "Ewallet:\n" not in j and "Other-bank:\n" not in j
+    assert "Ewallet:  " not in j and "Other-bank:  " not in j
+
+
 def test_journal_escapes_strings():
     assert '"Toko \\"Q\\" \\\\ B" "line two"' in render_journal([ODD], CATS)
 
 
-def _rledger():
-    return os.environ.get("RLEDGER_TEST_BINARY") or shutil.which("rledger")
+def _rledger() -> str | None:
+    path = os.environ.get("RLEDGER_TEST_BINARY") or shutil.which("rledger")
+    return path if path and os.access(path, os.X_OK) else None
 
 
-@pytest.mark.skipif(_rledger() is None, reason="rledger not installed (set RLEDGER_TEST_BINARY)")
+RLEDGER = _rledger()
+
+
+@pytest.mark.skipif(RLEDGER is None, reason="rledger not installed or not executable (set RLEDGER_TEST_BINARY)")
 def test_journal_passes_rledger_check(tmp_path):
+    assert RLEDGER is not None
     p = tmp_path / "jago.beancount"
     p.write_text(render_journal(SAMPLE + [ODD], CATS))
-    check = subprocess.run([_rledger(), "check", str(p)], capture_output=True, text=True)
+    check = subprocess.run([RLEDGER, "check", str(p)], capture_output=True, text=True)
     assert check.returncode == 0, check.stdout + check.stderr
 
 

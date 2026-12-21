@@ -74,6 +74,9 @@ object QueryBuilder {
 
     fun tag(name: String): String = "tag:$name"
 
+    /** Entries with a posting of at least [n]; null unless [n] is plain digits. */
+    fun amountAtLeast(n: String): String? = n.trim().takeIf { it.matches(Regex("""\d+""")) }?.let { "amt:$it" }
+
     fun period(p: Period): String? = when (p) {
         Period.ThisMonth -> "date:thismonth"
         Period.ThisYear -> "date:thisyear"
@@ -83,13 +86,46 @@ object QueryBuilder {
 
 }
 
-/** Quotes a value as a BQL string literal. BQL literals have no escapes, so quotes and control characters become regex escapes. */
+/**
+ * Quotes a value as a BQL string literal. BQL literals have no escapes, so quotes and control characters become
+ * regex escapes (`\x27`). Right after an odd run of backslashes that backslash is already there, so only `x27` follows.
+ */
 object Bql {
-    fun literal(s: String): String =
-        "'" + s.map { c -> if (c == '\'' || c < ' ') "\\x%02X".format(c.code) else c.toString() }.joinToString("") + "'"
+    fun literal(s: String): String {
+        val sb = StringBuilder("'")
+        var run = 0 // backslashes just written
+        for (c in s) {
+            if (c == '\'' || c < ' ') sb.append((if (run % 2 == 1) "x" else "\\x") + "%02X".format(c.code))
+            else sb.append(c)
+            run = if (c == '\\') run + 1 else 0
+        }
+        return sb.append('\'').toString()
+    }
+
+    /** A user's pattern as a case-insensitive regex literal, like hledger's searches. */
+    fun regex(v: String) = literal("(?i)$v")
 
     // A term's value is a regex, as with rledger's; literal() is the only thing between it and the query.
-    private fun matches(column: String, v: String) = "$column ~ ${literal(v)}"
+    private fun matches(column: String, v: String) = "$column ~ ${regex(v)}"
+
+    /** True when every `)` closes a `(` and none stays open, ignoring quoted text: raw `where` text can't break out of its wrapper. */
+    fun balanced(s: String): Boolean {
+        var depth = 0
+        var quote: Char? = null
+        for (c in s) when {
+            quote != null -> if (c == quote) quote = null
+            c == '\'' || c == '"' -> quote = c
+            c == '(' -> depth++
+            c == ')' -> if (--depth < 0) return false
+        }
+        return depth == 0 && quote == null
+    }
+
+    private val AMOUNT = Regex("""\d{1,15}(\.\d{1,10})?""")
+
+    /** The number of an `amt:` term: plain digits, so nothing but a number reaches the query. */
+    fun amount(v: String): String = v.takeIf { AMOUNT.matches(it) }
+        ?: throw LedgerError.QueryInvalid("\"$v\" isn't an amount like 50000")
 
     private val TAG = Regex("""[\w/.-]+""")
 
@@ -100,7 +136,7 @@ object Bql {
         return when {
             ':' !in t || key == "desc" -> (if (':' in t) v else t).let { "(${matches("payee", it)} OR ${matches("narration", it)})" }
             key == "payee" -> matches("payee", v)
-            key == "acct" -> "has_account(${literal(v)})"
+            key == "acct" -> "has_account(${regex(v)})"
             key == "tag" -> v.removePrefix("#").takeIf { TAG.matches(it) }?.let { "${literal(it)} IN tags" }
                 ?: throw LedgerError.QueryInvalid("\"$v\" isn't a tag name like trip or 2026-bali")
             key == "status" -> when (v) {

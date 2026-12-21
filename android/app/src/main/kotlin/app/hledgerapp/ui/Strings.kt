@@ -83,6 +83,7 @@ open class Strings {
     open val status = "Status"
     open val tag = "Tag"
     open val descriptionHas = "Description has"
+    open val amountAtLeast = "Amount at least"
     open val noFilters = "No filters yet. Everything in the journal is shown."
     open val clearAll = "Clear all"
     open val showResults = "Show results"
@@ -165,7 +166,7 @@ open class Strings {
         DraftProblem.SameAccount -> "Pick two different accounts. Money has to move from one account to another."
         DraftProblem.TooFewPostings -> "Choose an account on both sides."
         DraftProblem.TooManyBlanks -> "Leave only one amount empty."
-        DraftProblem.BadAccountName -> "Account names can't have two spaces in a row, a tab or a semicolon."
+        DraftProblem.BadAccountName -> "Account names can't have spaces, tabs, semicolons or quotes."
     }
     // setup wizard (new journal)
     open val wizardTitle = "Set up journal"
@@ -453,6 +454,7 @@ object IndonesianStrings : Strings() {
     override val status = "Status"
     override val tag = "Tag"
     override val descriptionHas = "Deskripsi memuat"
+    override val amountAtLeast = "Jumlah minimal"
     override val noFilters = "Belum ada filter. Semua isi jurnal ditampilkan."
     override val clearAll = "Hapus semua"
     override val showResults = "Tampilkan hasil"
@@ -529,7 +531,7 @@ object IndonesianStrings : Strings() {
         DraftProblem.SameAccount -> "Pilih dua akun yang berbeda. Uang harus pindah dari satu akun ke akun lain."
         DraftProblem.TooFewPostings -> "Pilih akun di kedua sisi."
         DraftProblem.TooManyBlanks -> "Kosongkan satu jumlah saja."
-        DraftProblem.BadAccountName -> "Nama akun tidak boleh berisi dua spasi berurutan, tab, atau titik koma."
+        DraftProblem.BadAccountName -> "Nama akun tidak boleh berisi spasi, tab, titik koma, atau tanda kutip."
     }
     override val changedMeanwhile = "Jurnal berubah saat menyimpan karena perangkat lain sinkron. Simpan lagi."
     override val upToDate = "Mutakhir"

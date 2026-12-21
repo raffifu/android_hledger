@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import app.hledgerapp.core.Amount
 import app.hledgerapp.core.AmountStyle
 import app.hledgerapp.model.LedgerApp
+import app.hledgerapp.model.PLUGIN_COMMODITY
 import app.hledgerapp.plugin.Choice
 import app.hledgerapp.plugin.InboxItem
 import app.hledgerapp.plugin.ItemState
@@ -80,7 +81,8 @@ fun InboxScreen(app: LedgerApp, host: PluginHost, nav: Navigator) {
     val items by host.items.collectAsState()
     val problems by host.problems.collectAsState()
     val recent by app.recent.collectAsState()
-    val (commodity, style) = remember(recent) { app.defaultCommodity() }
+    val style = remember(recent) { app.defaultCommodity().second }
+    val commodity = PLUGIN_COMMODITY
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf<String?>(null) }

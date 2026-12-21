@@ -14,6 +14,9 @@ import app.hledgerapp.core.Transaction
 import java.math.BigDecimal
 import java.time.LocalDate
 
+/** Plugin entries (Jago) are always Rupiah, whatever the journal's main currency. */
+const val PLUGIN_COMMODITY = "IDR"
+
 enum class DateChoice { Today, Yesterday, Pick }
 
 data class SplitLine(val account: String = "", val amount: String = "")
@@ -51,6 +54,9 @@ data class AddForm(
         DateChoice.Yesterday -> today.minusDays(1)
         DateChoice.Pick -> customDate ?: today
     }
+
+    /** The commodity this form writes: a form carrying plugin metadata is a plugin entry. */
+    fun commodity(main: String): String = if (meta.isEmpty()) main else PLUGIN_COMMODITY
 
     fun amountValue(): BigDecimal? = amount.filter { it.isDigit() }.trimStart('0').ifEmpty { null }?.let { BigDecimal(it) }
 

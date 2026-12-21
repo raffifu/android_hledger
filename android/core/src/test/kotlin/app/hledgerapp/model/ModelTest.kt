@@ -68,8 +68,8 @@ class ModelTest {
     }
 
     @Test fun filtersBecomeVisibleQueryTerms() {
-        val f = Filters(period = "thismonth", account = "food", status = Status.Pending, description = "kopi kenangan")
-        assertEquals("date:thismonth acct:food status:! desc:kopi.kenangan", f.query())
+        val f = Filters(period = "thismonth", account = "food", status = Status.Pending, description = "kopi kenangan", amountAtLeast = "100000")
+        assertEquals("date:thismonth acct:food status:! desc:kopi.kenangan amt:100000", f.query())
     }
 
     @Test fun settingsRoundTrip() {

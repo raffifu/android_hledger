@@ -48,9 +48,10 @@ def other_account(txn: Transaction, category_accounts: Mapping[str, str]) -> str
     if txn.category_id and txn.category_id in category_accounts:
         return category_accounts[txn.category_id]
     if fixed_account:
-        if fixed_account == "assets:ewallet" and txn.partner:
+        # A name with no letters or digits slugs to "", which would leave a trailing colon.
+        if fixed_account == "assets:ewallet" and _account_slug(txn.partner):
             return f"assets:ewallet:{_account_slug(txn.partner)}"
-        if fixed_account == "assets:other-bank" and txn.counterparty_bank:
+        if fixed_account == "assets:other-bank" and _account_slug(txn.counterparty_bank):
             return f"assets:other-bank:{_account_slug(txn.counterparty_bank)}"
         return fixed_account
     if txn.direction is Direction.IN:

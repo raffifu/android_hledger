@@ -5,11 +5,17 @@ import java.io.File
 import java.nio.file.Files
 import java.time.ZoneId
 
-/** The real rledger binary for tests, from the rledger.test.binary system property. Tests skip without it. */
+/** The real rledger binary for tests, from the rledger.test.binary system property. Tests skip without it, except on CI (CI is set) where a missing binary fails. */
 object RealRledger {
-    val binary: File? = System.getProperty("rledger.test.binary")?.let(::File)?.takeIf { it.canExecute() }
+    // A path that was given but doesn't run is a setup mistake, not "no binary": fail loudly instead of skipping.
+    val binary: File? = System.getProperty("rledger.test.binary")?.let(::File)?.also {
+        check(it.canExecute()) { "rledger.test.binary points at ${it.absolutePath}, which is missing or not executable" }
+    }
 
-    fun assume() = assumeTrue("set -Prledger.test.binary to run tests against real rledger", binary != null)
+    fun assume() {
+        if (binary == null && System.getenv("CI") != null) throw AssertionError("CI must run the real rledger: set rledger.test.binary or RLEDGER_TEST_BINARY")
+        assumeTrue("set -Prledger.test.binary to run tests against real rledger", binary != null)
+    }
 
     fun tempJournal(text: String = sample()): File {
         val dir = Files.createTempDirectory("ledger-app-test").toFile()

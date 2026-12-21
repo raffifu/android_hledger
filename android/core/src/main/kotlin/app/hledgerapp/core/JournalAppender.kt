@@ -16,7 +16,6 @@ sealed interface AppendResult {
     /** rledger refused the entry with the rest of the journal. Nothing was saved. */
     data class Rejected(val error: LedgerError.JournalInvalid) : AppendResult
 
-
     /** The journal already has an error from another edit, so adding is paused. */
     data class JournalBroken(val error: LedgerError.JournalInvalid) : AppendResult
 
@@ -84,12 +83,12 @@ class JournalAppender(
     }
 
     /**
-     * Adds `2000-01-01 open` lines (no currency restriction) for [accounts] (strict mode refuses an account the journal doesn't declare), with the
-     * same care as an entry: candidate first, rledger's check with the rest of the journal, then the swap.
+     * Adds `2000-01-01 open` lines (no currency restriction) for [accounts], as strict mode refuses an account the
+     * journal doesn't declare. Same care as an entry: candidate first, rledger's check with the rest of the journal, then the swap.
      */
     suspend fun declare(accounts: List<String>, target: File = main()): AppendResult {
         val names = accounts.map { JournalWriter.account(it) }.filter { it.isNotEmpty() }.distinct()
-        if (names.isEmpty() || names.any { badName.containsMatchIn(it) }) return AppendResult.Incomplete(listOf(DraftProblem.BadAccountName))
+        if (names.isEmpty() || names.any { JournalWriter.badAccountName(it) }) return AppendResult.Incomplete(listOf(DraftProblem.BadAccountName))
         val mainFile = main()
         engine.check(mainFile)?.let { return AppendResult.JournalBroken(it) }
         if (!target.exists()) return AppendResult.NotWritable("${target.name} doesn't exist")
@@ -129,8 +128,6 @@ class JournalAppender(
             candidate.delete()
         }
     }
-
-    private val badName = Regex("""\s{2,}|\t|[;\n\r]""")
 
     /** rledger names the candidate file in its message; show the real file name instead. */
     private fun rename(e: LedgerError.JournalInvalid, candidate: File, target: File): LedgerError.JournalInvalid =

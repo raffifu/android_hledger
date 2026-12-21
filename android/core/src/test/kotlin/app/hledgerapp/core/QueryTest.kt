@@ -36,5 +36,7 @@ class QueryTest {
         assertEquals("desc:kopi.kenangan", QueryBuilder.description(" kopi  kenangan "))
         assertEquals("status:!", QueryBuilder.status(Status.Pending))
         assertEquals("status:", QueryBuilder.status(Status.Unmarked))
+        assertEquals("amt:100000", QueryBuilder.amountAtLeast("100000"))
+        assertEquals(null, QueryBuilder.amountAtLeast("10k"))
     }
 }
