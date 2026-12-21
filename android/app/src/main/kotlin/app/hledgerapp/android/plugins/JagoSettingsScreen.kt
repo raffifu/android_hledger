@@ -1,24 +1,28 @@
 package app.hledgerapp.android.plugins
 
 import android.os.Build
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -38,7 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.hledgerapp.model.AddOutcome
 import app.hledgerapp.model.LedgerApp
 import app.hledgerapp.plugins.PluginHost
@@ -46,9 +52,9 @@ import app.hledgerapp.plugins.jago.JagoConfig
 import app.hledgerapp.plugins.jago.JagoMapper
 import app.hledgerapp.plugins.jago.JagoPlugin
 import app.hledgerapp.plugins.jago.JagoPush
+import app.hledgerapp.ui.BackHeader
 import app.hledgerapp.ui.Fmt
 import app.hledgerapp.ui.Ledger
-import app.hledgerapp.ui.LinkButton
 import app.hledgerapp.ui.LocalUiPlatform
 import app.hledgerapp.ui.Mono
 import app.hledgerapp.ui.Notice
@@ -94,10 +100,7 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back) }
-            Text("Jago", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-        }
+        BackHeader("Jago", onBack = onBack)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(s.jagoDescription, color = c.fg2)
             error?.let { Notice(s.couldntSave, it, tone = Tone.Error) }
@@ -120,11 +123,24 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
             if (paired) {
 
             Card {
-                Text(s.pairedAs(cfg.role ?: "?"), style = MaterialTheme.typography.titleSmall)
-                Mono(cfg.url)
-                if (cfg.lastSync > 0) Text(s.pluginLastChecked(Fmt.time(Instant.ofEpochMilli(cfg.lastSync), ui.zone, today, s)), color = c.fg2, style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryButton(s.checkNow) { work { host.syncAll() } }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(40.dp).background(c.pendingContainer, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                        Text("JG", color = c.fg, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(s.pairedAs(cfg.role ?: "?"), style = MaterialTheme.typography.titleSmall)
+                        Mono(cfg.url, size = 12)
+                        if (cfg.lastSync > 0) Text(s.pluginLastChecked(Fmt.time(Instant.ofEpochMilli(cfg.lastSync), ui.zone, today, s)), color = c.fg2, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    SecondaryButton(s.unpair) {
+                        work {
+                            runCatching { JagoPush.unregister(context) }
+                            plugin.unpair(storage)
+                        }
+                    }
+                    TonalButton(s.checkNow) { work { host.syncAll() } }
                 }
             }
 
@@ -133,12 +149,12 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
                 Text(s.instantAlerts, style = MaterialTheme.typography.titleSmall)
                 val distributors = remember(rev) { JagoPush.distributors(context) }
                 when {
-                    cfg.pushEndpoint != null -> Text(s.instantAlertsOn, color = c.fg2)
-                    distributors.isEmpty() -> Text(s.noDistributor, color = c.fg2)
-                    else -> Text(s.instantAlertsOff, color = c.fg2)
+                    cfg.pushEndpoint != null -> Text(s.instantAlertsOn, color = c.fg2, style = MaterialTheme.typography.bodySmall)
+                    distributors.isEmpty() -> Text(s.noDistributor, color = c.fg2, style = MaterialTheme.typography.bodySmall)
+                    else -> Text(s.instantAlertsOff, color = c.fg2, style = MaterialTheme.typography.bodySmall)
                 }
                 if (cfg.pushEndpoint == null && distributors.isNotEmpty()) {
-                    SecondaryButton(s.turnOnAlerts) {
+                    TonalButton(s.turnOnAlerts) {
                         // The endpoint arrives later in JagoPushService, which sends it to the Worker.
                         JagoPush.register(context) { ok -> if (!ok) error = s.noDistributor; rev++ }
                     }
@@ -157,33 +173,47 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
                     add(Triple(s.fixedAccounts, f, JagoMapper.fixedAccount(f, cfg)) to { a: String -> plugin.update(storage) { it.copy(fixed = it.fixed + (f to a)) } })
                 }
             }
-            Card {
-                Text(s.accountMap, style = MaterialTheme.typography.titleSmall)
-                Text(s.accountMapSub, color = c.fg2, style = MaterialTheme.typography.bodySmall)
-                var group = ""
-                for ((row, set) in rows) {
-                    val (title, name, account) = row
-                    if (title != group) { group = title; Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp)) }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { picking = Pair<String, (String) -> Unit>(account) { a -> set(a); rev++ } }, verticalAlignment = Alignment.CenterVertically) {
-                        Text(name, modifier = Modifier.weight(1f))
-                        Column(horizontalAlignment = Alignment.End) {
-                            Mono(account, color = c.fg)
-                            if (names.isNotEmpty() && account !in names) Text(s.notDeclared, color = c.pending, style = MaterialTheme.typography.bodySmall)
+            Surface(color = c.s1, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    Text(s.accountMap.uppercase(s.locale), color = c.primary, style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.5.sp),
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).semantics { heading() })
+                    Text(s.accountMapSub, color = c.fg2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 6.dp))
+                    var group = ""
+                    for ((row, set) in rows) {
+                        val (title, name, account) = row
+                        if (title != group) { group = title; Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) }
+                        HorizontalDivider(color = c.s2)
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { picking = Pair<String, (String) -> Unit>(account) { a -> set(a); rev++ } }
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                                Mono(account, color = c.fg, size = 12)
+                                if (names.isNotEmpty() && account !in names) Text(s.notDeclared, color = c.pending, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = c.fg2)
                         }
                     }
-                }
-                val missing = rows.map { it.first.third }.filter { names.isNotEmpty() && it !in names }.distinct()
-                if (missing.isNotEmpty()) {
-                    SecondaryButton(s.declareMissing(missing.size)) {
-                        work {
-                            when (val out = app.declareAccounts(missing)) {
-                                is AddOutcome.Saved -> host.syncAll()
-                                is AddOutcome.NotSaved -> error = PluginHost.describe(out.result)
+                    val missing = rows.map { it.first.third }.filter { names.isNotEmpty() && it !in names }.distinct()
+                    if (missing.isNotEmpty()) {
+                        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
+                            TonalButton(s.declareMissing(missing.size)) {
+                                work {
+                                    when (val out = app.declareAccounts(missing)) {
+                                        is AddOutcome.Saved -> host.syncAll()
+                                        is AddOutcome.NotSaved -> error = PluginHost.describe(out.result)
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            }
+
+            Surface(color = c.s1, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(s.autoWrite, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     Switch(cfg.autoWrite, { on -> plugin.update(storage) { it.copy(autoWrite = on, since = null) }; rev++ })
                 }
@@ -193,20 +223,13 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
                 Card {
                     Text(s.inviteFamily, style = MaterialTheme.typography.titleSmall)
                     invite?.let { Text(it) }
-                    SecondaryButton(s.inviteFamily) {
+                    TonalButton(s.inviteFamily) {
                         work {
                             val inv = plugin.invite(storage, "editor")
                             val until = runCatching { Fmt.time(OffsetDateTime.parse(inv.expiresAt).toInstant(), ui.zone, today, s) }.getOrDefault(inv.expiresAt)
                             invite = s.inviteCode(inv.code, until)
                         }
                     }
-                }
-            }
-
-            LinkButton(s.unpair) {
-                work {
-                    runCatching { JagoPush.unregister(context) }
-                    plugin.unpair(storage)
                 }
             }
             }
@@ -220,9 +243,14 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
 
 @Composable
 private fun Card(content: @Composable () -> Unit) {
-    Surface(color = Ledger.colors.s1, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Ledger.colors.s1, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
     }
+}
+
+@Composable
+private fun TonalButton(text: String, onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick, shape = RoundedCornerShape(20.dp)) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 
 /** Any account the journal knows, or a new one typed in (declare it afterwards with the button). */

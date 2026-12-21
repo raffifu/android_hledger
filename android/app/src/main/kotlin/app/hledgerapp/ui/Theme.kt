@@ -51,7 +51,8 @@ data class AppFonts(val sans: FontFamily = FontFamily.SansSerif, val mono: FontF
 val LocalLedgerColors = staticCompositionLocalOf { LightLedger }
 val LocalFonts = staticCompositionLocalOf { AppFonts() }
 
-private fun scheme(c: LedgerColors, dark: Boolean): ColorScheme {
+/** The Material 3 colours for a palette; the home screen widgets use them too. */
+fun scheme(c: LedgerColors, dark: Boolean): ColorScheme {
     val base = if (dark) darkColorScheme() else lightColorScheme()
     return base.copy(
         primary = c.primary, onPrimary = c.onPrimary,
