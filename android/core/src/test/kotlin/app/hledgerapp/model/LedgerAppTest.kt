@@ -31,17 +31,17 @@ class LedgerAppTest {
 
     @Ignore("task 3") @Test fun folderModeReadsAndAdds() = runBlocking {
         val j = RealRledger.tempJournal()
-        val app = LedgerApp(platform(), MemorySettingsStore(AppSettings(source = JournalSource.Folder(j.parentFile.absolutePath))), scope)
+        val app = LedgerApp(platform(), MemorySettingsStore(AppSettings(source = JournalSource.Folder(j.parentFile.absolutePath), mainFile = j.name)), scope)
         app.refresh()
         val h = (app.health.value as Load.Ready).value
         assertNull(h.error)
         assertTrue(app.accounts.value.isNotEmpty())
         val m = AddModel(app, scope)
-        m.edit { it.copy(amount = "45000", category = "expenses:food:eating-out", account = "assets:ewallet:gopay", description = "Kopi") }
+        m.edit { it.copy(amount = "45000", category = "Expenses:Food:Eating-Out", account = "Assets:Ewallet:Gopay", description = "Kopi") }
         m.save()
         repeat(100) { if (m.phase.value is AddPhase.Done || m.error.value != null) return@repeat; Thread.sleep(100) }
         assertTrue("${m.error.value}", m.phase.value is AddPhase.Done)
-        assertTrue(j.readText().contains("Rp45.000"))
+        assertTrue(j.readText().contains("  Expenses:Food:Eating-Out  45000 IDR\n"))
     }
 
     @Test fun emptyFolderGetsMainJournal() {

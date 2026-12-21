@@ -203,8 +203,8 @@ fun SettingsScreen(app: LedgerApp, nav: Navigator) {
                     Chip(l, settings.defaultPeriod == p, { app.updateSettings { it.copy(defaultPeriod = p) } })
                 }
             }
-            val (commodity, style) = app.defaultCommodity()
-            Line(s.numberFormat, s.numberFormatSub) { Text(AmountFormat.format(Amount(commodity, BigDecimal("1234567"), style)), style = Ledger.numberStyle) }
+            val (commodity, _) = app.defaultCommodity()
+            Line(s.mainCurrency, s.mainCurrencySub) { Text(commodity + " · " + AmountFormat.format(Amount(commodity, BigDecimal("1234567"))), style = Ledger.numberStyle) }
         }
 
         Group(s.about) {

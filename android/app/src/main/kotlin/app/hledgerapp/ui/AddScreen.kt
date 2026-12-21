@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hledgerapp.core.Amount
 import app.hledgerapp.core.AmountFormat
+import app.hledgerapp.core.SignMode
 import app.hledgerapp.core.Status
 import app.hledgerapp.model.AddChoices
 import app.hledgerapp.model.AddError
@@ -147,7 +148,7 @@ private fun EditView(app: LedgerApp, model: AddModel, checking: Boolean, focusAm
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = s.amountLabel }) {
                 Text(commodity, style = Ledger.numberStyle.copy(fontSize = 28.sp), color = c.fg2)
                 Spacer(Modifier.width(8.dp))
-                val shown = f.amountValue()?.let { AmountFormat.number(it, style) } ?: ""
+                val shown = f.amountValue()?.let { AmountFormat.format(Amount(commodity, it), SignMode.None, withCommodity = false) } ?: ""
                 // The cursor stays at the end, since dots are added as you type.
                 BasicTextField(
                     value = TextFieldValue(shown, TextRange(shown.length)),
@@ -294,7 +295,6 @@ private fun ErrorBox(e: AddError, s: Strings) {
     when (e) {
         is AddError.Form -> Notice(s.notSavedTitle, e.problems.joinToString(" ") { s.problem(it) }, tone = Tone.Error)
         is AddError.Hledger -> Notice(s.rejectedTitle, s.rejectedHelp, mono = e.message, tone = Tone.Error)
-        is AddError.Misread -> Notice(s.misreadTitle, s.misreadHelp, mono = e.text.trimEnd(), tone = Tone.Error)
         is AddError.JournalBroken -> Notice(s.pausedTitle, s.pausedHelp, mono = e.message, tone = Tone.Error)
         is AddError.Other -> Notice(s.notSavedTitle, if (e.message == "changed") s.changedMeanwhile else e.message, tone = Tone.Error)
     }
@@ -304,9 +304,9 @@ private fun ErrorBox(e: AddError, s: Strings) {
 private fun SavedView(app: LedgerApp, model: AddModel, done: AddPhase.Done, onSeeList: () -> Unit) {
     val s = Ledger.strings
     val c = Ledger.colors
-    val (commodity, style) = app.defaultCommodity()
+    val (commodity, _) = app.defaultCommodity()
     val settings by app.settings.collectAsState()
-    val amount = done.amountLine.toBigDecimalOrNull()?.let { AmountFormat.format(Amount(commodity, it, style)) } ?: ""
+    val amount = done.amountLine.toBigDecimalOrNull()?.let { AmountFormat.format(Amount(commodity, it)) } ?: ""
     val line = when (model.form.collectAsState().value.kind) {
         TxnKind.Spending -> s.spent(amount)
         TxnKind.Income -> s.received(amount)

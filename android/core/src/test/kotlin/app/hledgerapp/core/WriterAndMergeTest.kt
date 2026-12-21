@@ -10,17 +10,27 @@ import java.nio.file.Files
 import java.time.LocalDate
 
 class WriterAndMergeTest {
-    private val rp = AmountStyle.RUPIAH
 
-    @Test fun rendersAnEntry() {
+    @Test fun rendersABeancountTransaction() {
         val d = EntryDraft(
-            date = LocalDate.of(2026, 12, 20), status = Status.Pending, description = "Kopi; Kenangan", comment = "trip: bandung",
-            postings = listOf(DraftPosting("expenses:food:eating-out", Amount("Rp", BigDecimal(45000), rp)), DraftPosting("assets:ewallet:gopay", null)),
+            date = LocalDate.of(2026, 12, 21), status = Status.Pending, payee = "Kopi \"Kenangan\"", narration = "C:\\ oat\nlatte",
+            tags = listOf("trip-bandung"),
+            postings = listOf(DraftPosting("Expenses:Food:Eating-Out", Amount("IDR", BigDecimal(45000))), DraftPosting("Assets:Ewallet:Gopay", null)),
         )
         assertEquals(
-            "2026-12-20 ! Kopi  ; Kenangan, trip: bandung\n    expenses:food:eating-out    Rp45.000\n    assets:ewallet:gopay\n",
+            "2026-12-21 ! \"Kopi \\\"Kenangan\\\"\" \"C:\\\\ oat latte\" #trip-bandung\n" +
+                "  Expenses:Food:Eating-Out  45000 IDR\n" +
+                "  Assets:Ewallet:Gopay\n",
             JournalWriter.render(d),
         )
+    }
+
+    @Test fun anUnmarkedEntryIsCompleteWithAnEmptyNarration() {
+        val d = EntryDraft(
+            date = LocalDate.of(2026, 12, 21), payee = "Superindo",
+            postings = listOf(DraftPosting("Expenses:Food:Groceries", Amount("IDR", BigDecimal("1250.5"))), DraftPosting("Assets:Cash", Amount("IDR", BigDecimal("-1250.5")))),
+        )
+        assertEquals("2026-12-21 * \"Superindo\" \"\"\n  Expenses:Food:Groceries  1250.5 IDR\n  Assets:Cash              -1250.5 IDR\n", JournalWriter.render(d))
     }
 
     @Test fun appendsWithOneBlankLine() {
@@ -33,7 +43,7 @@ class WriterAndMergeTest {
 
     @Test fun namesFormProblems() {
         fun d(vararg p: DraftPosting) = EntryDraft(LocalDate.now(), postings = p.toList())
-        val a = Amount("Rp", BigDecimal(1), rp)
+        val a = Amount("IDR", BigDecimal(1))
         assertTrue(DraftProblem.SameAccount in JournalWriter.problems(d(DraftPosting("x", a), DraftPosting("x", null))))
         assertTrue(DraftProblem.MissingAccount in JournalWriter.problems(d(DraftPosting("x", a), DraftPosting("", a))))
         assertTrue(DraftProblem.BadAccountName in JournalWriter.problems(d(DraftPosting("a  b", a), DraftPosting("y", null))))

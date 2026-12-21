@@ -25,5 +25,8 @@ tasks.test {
     val home = layout.buildDirectory.dir("test-home").get().asFile
     doFirst { home.mkdirs() }
     systemProperty("user.home", home.absolutePath)
+    // Amounts on screen follow the default locale; pin it so the tests read the same everywhere.
+    systemProperty("user.language", "id")
+    systemProperty("user.country", "ID")
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

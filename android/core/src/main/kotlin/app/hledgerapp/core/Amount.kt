@@ -2,11 +2,14 @@ package app.hledgerapp.core
 
 import java.math.BigDecimal
 import java.math.BigInteger
-import java.math.RoundingMode
+import java.text.DecimalFormatSymbols
+import java.text.NumberFormat
+import java.util.Currency
+import java.util.Locale
 
 /**
- * How hledger shows a commodity, read from the `astyle` of hledger's JSON.
- * The app never invents a style: it reuses the one hledger reports for the commodity.
+ * How numbers are typed: the decimal mark and digit grouping. Screens format amounts with
+ * java.util.Currency instead, and the journal always gets plain decimals.
  */
 data class AmountStyle(
     val commodityOnLeft: Boolean = true,
@@ -18,19 +21,14 @@ data class AmountStyle(
     val precision: Int? = null,
 ) {
     companion object {
-        /** Rp1.000 style: decimal comma, dot every three digits. Used only when the journal gives no style. */
-        val RUPIAH = AmountStyle(
-            commodityOnLeft = true,
-            commoditySpaced = false,
-            decimalMark = ',',
-            groupSeparator = '.',
-            groupSizes = listOf(3),
-            precision = 0,
-        )
+        /** How numbers are typed in [locale]: 45.000 in Indonesian, 45,000 in English. */
+        fun of(locale: Locale): AmountStyle = DecimalFormatSymbols.getInstance(locale).let {
+            AmountStyle(decimalMark = it.decimalSeparator, groupSeparator = it.groupingSeparator, groupSizes = listOf(3))
+        }
     }
 }
 
-/** One amount of one commodity, exact. Built from hledger's decimalMantissa and decimalPlaces, never from floatingPoint. */
+/** One amount of one commodity, exact. */
 data class Amount(
     val commodity: String,
     val quantity: BigDecimal,
@@ -48,103 +46,58 @@ data class Amount(
     }
 }
 
-/** A balance can hold several commodities; hledger reports it as a list. */
+/** A balance can hold several commodities; the engine reports it as a list. */
 typealias MixedAmount = List<Amount>
 
 enum class SignMode {
-    /** −Rp 412.000 for negatives, Rp 412.000 for positives. */
+    /** −Rp412.000 for negatives, Rp412.000 for positives. */
     Normal,
 
-    /** +Rp 2.750.000 / −Rp 412.000 */
+    /** +Rp2.750.000 / −Rp412.000 */
     Always,
 
-    /** Rp 412.000 whatever the sign. */
+    /** Rp412.000 whatever the sign. */
     None,
 }
 
 object AmountFormat {
     /** U+2212 MINUS SIGN, as in the design: easier to read than a hyphen next to digits. */
-    const val MINUS = '\u2212'
+    const val MINUS = '−'
 
-    /** Formats only the number part, grouped and with the style's decimal mark. */
-    fun number(quantity: BigDecimal, style: AmountStyle): String {
-        val abs = quantity.abs()
-        val stripped = abs.stripTrailingZeros()
-        val places = when {
-            stripped.scale() <= 0 -> 0
-            else -> maxOf(stripped.scale(), style.precision ?: 0)
-        }
-        val scaled = abs.setScale(places, RoundingMode.HALF_EVEN)
-        val plain = scaled.toPlainString()
-        val intPart = plain.substringBefore('.')
-        val fracPart = if (plain.contains('.')) plain.substringAfter('.') else ""
-        val grouped = group(intPart, style)
-        return if (fracPart.isEmpty()) grouped else grouped + style.decimalMark + fracPart
-    }
-
-    private fun group(digits: String, style: AmountStyle): String {
-        val sep = style.groupSeparator ?: return digits
-        val sizes = style.groupSizes.ifEmpty { return digits }
-        val out = StringBuilder()
-        var rest = digits
-        var i = 0
-        val parts = ArrayList<String>()
-        while (rest.isNotEmpty()) {
-            val size = sizes[minOf(i, sizes.size - 1)]
-            if (size <= 0 || rest.length <= size) {
-                parts.add(rest); break
-            }
-            parts.add(rest.substring(rest.length - size))
-            rest = rest.substring(0, rest.length - size)
-            i++
-        }
-        parts.reversed().joinTo(out, separator = sep.toString())
-        return out.toString()
-    }
-
-    /** Letters-only commodities like Rp or IDR get a space before the number, symbols like $ only if the journal spaces them. */
-    private fun spaced(a: Amount): Boolean =
-        a.style.commoditySpaced || (a.commodity.isNotEmpty() && a.commodity.all { it.isLetter() })
-
-    fun format(a: Amount, sign: SignMode = SignMode.Normal, withCommodity: Boolean = true): String {
-        val num = number(a.quantity, a.style)
+    /**
+     * Screen text for an amount: an ISO currency is formatted with java.util.Currency in [locale]'s style
+     * (Rp45.000, $45.50), anything else as the number followed by the commodity. Whole amounts drop the fraction.
+     */
+    fun format(a: Amount, sign: SignMode = SignMode.Normal, withCommodity: Boolean = true, locale: Locale = Locale.getDefault()): String {
+        val currency = runCatching { Currency.getInstance(a.commodity) }.getOrNull()
+        val nf = if (withCommodity && currency != null) NumberFormat.getCurrencyInstance(locale).also { it.currency = currency }
+        else NumberFormat.getNumberInstance(locale)
+        val scale = a.quantity.stripTrailingZeros().scale().coerceAtLeast(0)
+        val places = if (scale == 0) 0 else maxOf(scale, currency?.defaultFractionDigits ?: 0)
+        nf.minimumFractionDigits = places
+        nf.maximumFractionDigits = places
+        var num = nf.format(a.quantity.abs())
+        if (withCommodity && currency == null && a.commodity.isNotEmpty()) num += " " + a.commodity
         val signText = when (sign) {
             SignMode.None -> ""
             SignMode.Normal -> if (a.isNegative) MINUS.toString() else ""
             SignMode.Always -> if (a.isNegative) MINUS.toString() else if (a.isZero) "" else "+"
         }
-        if (!withCommodity || a.commodity.isEmpty()) return signText + num
-        val gap = if (spaced(a)) " " else ""
-        return if (a.style.commodityOnLeft) signText + a.commodity + gap + num
-        else signText + num + gap + a.commodity
+        return signText + num
     }
 
-    fun format(m: MixedAmount, sign: SignMode = SignMode.Normal, withCommodity: Boolean = true): String =
-        if (m.isEmpty()) "0" else m.joinToString(", ") { format(it, sign, withCommodity) }
+    fun format(m: MixedAmount, sign: SignMode = SignMode.Normal, withCommodity: Boolean = true, locale: Locale = Locale.getDefault()): String =
+        if (m.isEmpty()) "0" else m.joinToString(", ") { format(it, sign, withCommodity, locale) }
+
+    /** Journal text: a plain decimal with "." and no grouping, then the commodity (45000 IDR), so it has one reading. */
+    fun journal(a: Amount): String = (a.quantity.toPlainString() + " " + a.commodity).trim()
 
     /**
-     * Journal text for an amount, in the journal's own style: Rp45.000, -Rp1.250,50, 10 USD.
-     * Digit groups are written as the journal writes them, so the entry reads like the rest of the file.
-     */
-    fun journal(a: Amount): String {
-        val num = number(a.quantity, a.style.copy(precision = null))
-        val sign = if (a.isNegative) "-" else ""
-        val c = quoteCommodity(a.commodity)
-        if (c.isEmpty()) return sign + num
-        val gap = if (a.style.commoditySpaced) " " else ""
-        return if (a.style.commodityOnLeft) sign + c + gap + num else sign + num + gap + c
-    }
-
-    /** hledger needs quotes around commodity symbols with digits, spaces or signs in them. */
-    fun quoteCommodity(c: String): String =
-        if (c.isEmpty() || c.all { it.isLetter() || it in "$€£¥₹₩₱₫฿" }) c else "\"$c\""
-
-    /**
-     * Reads a number typed by the person, in the journal's style. Both "1.250,5" (Rp style) and plain
+     * Reads a number typed by the person, in the given style. Both "1.250,5" (Indonesian) and plain
      * "1250.5" are accepted when unambiguous. Returns null when the text isn't a number.
      */
     fun parseInput(text: String, style: AmountStyle): BigDecimal? {
-        var t = text.trim().replace(" ", "").replace("\u00A0", "").replace(MINUS, '-')
+        var t = text.trim().replace(" ", "").replace(" ", "").replace(MINUS, '-')
         if (t.isEmpty()) return null
         var negative = false
         if (t.startsWith("-")) { negative = true; t = t.substring(1) }
