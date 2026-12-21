@@ -16,11 +16,11 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
-// Tests that run the real hledger find it through -Phledger.test.binary=... or
-// the HLEDGER_TEST_BINARY variable (the flake's devShell sets it). Without it they are skipped.
+// Tests that run the real rledger (rustledger) find it through -Prledger.test.binary=... or
+// the RLEDGER_TEST_BINARY variable (the flake's devShell sets it). Without it they are skipped.
 tasks.test {
-    val bin = providers.gradleProperty("hledger.test.binary").orNull ?: System.getenv("HLEDGER_TEST_BINARY")
-    if (bin != null) systemProperty("hledger.test.binary", bin)
+    val bin = providers.gradleProperty("rledger.test.binary").orNull ?: System.getenv("RLEDGER_TEST_BINARY")
+    if (bin != null) systemProperty("rledger.test.binary", bin)
     // Keep the developer's own ~/.gitconfig (signing and so on) out of the git tests.
     val home = layout.buildDirectory.dir("test-home").get().asFile
     doFirst { home.mkdirs() }

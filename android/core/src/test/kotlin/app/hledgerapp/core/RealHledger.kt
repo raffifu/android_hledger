@@ -5,7 +5,11 @@ import java.io.File
 import java.nio.file.Files
 import java.time.ZoneId
 
-/** The real hledger binary for tests, from -Phledger.test.binary or HLEDGER_TEST_BINARY. Tests skip without it. */
+/**
+ * The real hledger binary for tests, from the hledger.test.binary system property. Tests skip without it.
+ * Nothing sets that property since the build moved to rustledger (rledger.test.binary), so these tests
+ * are skipped until the engine is ported to rledger.
+ */
 object RealHledger {
     val binary: File? = System.getProperty("hledger.test.binary")?.let(::File)?.takeIf { it.canExecute() }
 
