@@ -6,6 +6,7 @@ import app.hledgerapp.model.AddForm
 import app.hledgerapp.model.AddOutcome
 import app.hledgerapp.model.DateChoice
 import app.hledgerapp.model.LedgerApp
+import app.hledgerapp.model.PLUGIN_COMMODITY
 import app.hledgerapp.model.Load
 import app.hledgerapp.model.TxnKind
 import app.hledgerapp.plugin.Choice
@@ -193,8 +194,8 @@ class PluginHost(
     private suspend fun saveLocked(p: Plugin, item: InboxItem, choice: Choice?): PickOutcome {
         val prop = item.proposal
         val account = choice?.account ?: prop.target ?: return PickOutcome.NeedsAccount
-        val (commodity, style) = app.defaultCommodity()
-        val draft = form(prop, account).draft(LocalDate.now(app.platform.zone), commodity, style)
+        val (_, style) = app.defaultCommodity()
+        val draft = form(prop, account).draft(LocalDate.now(app.platform.zone), PLUGIN_COMMODITY, style)
         return when (val out = app.add(draft)) {
             is AddOutcome.Saved -> {
                 store.remove(prop.key)

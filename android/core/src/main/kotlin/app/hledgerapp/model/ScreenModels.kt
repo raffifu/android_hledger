@@ -122,6 +122,7 @@ data class Filters(
     val status: Status? = null,
     val tag: String = "",
     val description: String = "",
+    val amountAtLeast: String = "",
 ) {
     fun terms(): List<String> = listOfNotNull(
         period.takeIf { it.isNotBlank() }?.let { "date:$it" },
@@ -129,6 +130,7 @@ data class Filters(
         status?.let { QueryBuilder.status(it) },
         tag.takeIf { it.isNotBlank() }?.let { QueryBuilder.tag(it) },
         QueryBuilder.description(description),
+        QueryBuilder.amountAtLeast(amountAtLeast),
     )
 
     fun query(): String = QueryGuard.join(terms())
@@ -190,7 +192,8 @@ class AddModel(private val app: LedgerApp, private val scope: CoroutineScope, st
     fun save() {
         if (phase.value != AddPhase.Editing) return
         val f = form.value
-        val (commodity, style) = app.defaultCommodity()
+        val (main, style) = app.defaultCommodity()
+        val commodity = f.commodity(main)
         val problems = f.problems(today(), commodity, style)
         if (problems.isNotEmpty()) { _error.value = AddError.Form(problems); return }
         _phase.value = AddPhase.Checking

@@ -7,7 +7,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
-import org.junit.Ignore
 import java.io.File
 import org.junit.Test
 import java.math.BigDecimal
@@ -105,6 +104,40 @@ class EngineTest {
         assertEquals(2, e.transactions("acct:food").size)
         assertEquals(1, e.transactions("acct:food desc:kopi").size)
         assertEquals(listOf("Superindo | weekly shop"), e.transactions("where narration = 'weekly shop'").map { it.description })
+    }
+
+    @Test fun amountTermKeepsTransactionsWithABigPosting() = runBlocking {
+        val e = RealRledger.engine(RealRledger.tempJournal())
+        assertEquals(listOf("Superindo | weekly shop", "Salary", "Opening balances"), e.transactions("amt:400000").map { it.description })
+        assertEquals(listOf("Salary", "Opening balances"), e.transactions("amt:12500000").map { it.description })
+        assertEquals(emptyList<String>(), e.transactions("amt:99999999").map { it.description })
+        assertEquals(listOf("Superindo | weekly shop"), e.transactions("amt:400000 desc:superindo").map { it.description })
+        assertEquals(2, e.register("Assets:Bank:Jago:Main", "amt:400000").size)
+        for (bad in listOf("amt:", "amt:-5", "amt:>5", "amt:5)", "amt:1e3")) {
+            try { e.transactions(bad); fail(bad) } catch (x: LedgerError.QueryInvalid) { }
+        }
+    }
+
+    @Test fun searchIsCaseInsensitiveAndRawWhereKeepsItsParentheses() = runBlocking {
+        val e = RealRledger.engine(RealRledger.tempJournal())
+        assertEquals(1, e.transactions("payee:KOPI").size)
+        assertEquals(2, e.transactions("acct:FOOD").size)
+        for (q in listOf("where TRUE) OR (TRUE", "where payee = 'x') OR TRUE OR (payee = 'y'", "where (TRUE")) {
+            try { e.transactions(q); fail(q) } catch (x: LedgerError.QueryInvalid) { }
+        }
+        assertEquals(1, e.transactions("where (payee ~ 'kopi' OR payee = ')')").size)
+    }
+
+    @Test fun quotesAndBackslashesStayInsideTheLiteral() = runBlocking {
+        val j = RealRledger.tempJournal(RealRledger.sample() + "\n2026-12-21 * \"foo\\\\\" \"x\"\n  Assets:Bank:BCA  1 IDR\n  Expenses:Food:Groceries\n")
+        val e = RealRledger.engine(j)
+        assertEquals(1, e.transactions("payee:'foo\\\\'").size)
+        try { e.transactions("payee:foo\\\\"); fail() } catch (x: LedgerError.QueryInvalid) { } // a lone trailing backslash is a bad regex, not a broken query
+        assertEquals(0, e.transactions("acct:\"it's\"").size)
+        assertEquals(0, e.register("Assets:Bank:BCA", "payee:\"x'y\"").size)
+        assertEquals("'a\\x27b'", Bql.literal("a'b"))
+        assertEquals("'a\\x27b'", Bql.literal("a\\'b"))
+        assertEquals("'a\\\\\\x27b'", Bql.literal("a\\\\'b"))
     }
 
     @Test fun tagTermsFindTaggedEntries() = runBlocking {

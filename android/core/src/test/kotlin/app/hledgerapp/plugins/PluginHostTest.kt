@@ -47,8 +47,8 @@ class PluginHostTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private fun setup(): Triple<LedgerApp, PluginHost, FakePlugin> {
-        val j = RealRledger.tempJournal()
+    private fun setup(journal: String = RealRledger.sample()): Triple<LedgerApp, PluginHost, FakePlugin> {
+        val j = RealRledger.tempJournal(journal)
         val files = Files.createTempDirectory("app").toFile()
         val platform = object : Platform {
             override val rledgerBinary = RealRledger.binary!!
@@ -83,6 +83,15 @@ class PluginHostTest {
         host.sync(plugin)
         assertEquals(1, Regex("jago: \"T1\"").findAll(app.mainJournal()!!.readText()).count())
         assertEquals(2, plugin.resolved.size)
+    }
+
+    @Test fun pluginEntriesAreRupiahWhateverTheMainCurrency() = runBlocking {
+        val (app, host, plugin) = setup(RealRledger.sample().replace("\"operating_currency\" \"IDR\"", "\"operating_currency\" \"USD\""))
+        plugin.next = listOf(spend("T9", 45000, "Expenses:Food:Eating-Out"))
+        host.sync(plugin)
+        val text = app.mainJournal()!!.readText()
+        assertTrue(text, text.contains("  Expenses:Food:Eating-Out  45000 IDR"))
+        assertTrue(text, !text.contains("45000 USD"))
     }
 
     @Test fun waitingProposalSavesOnPick() = runBlocking {

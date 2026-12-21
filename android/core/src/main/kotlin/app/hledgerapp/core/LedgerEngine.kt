@@ -203,17 +203,28 @@ class LocalLedgerEngine(
     }
 
     /** The search as a BQL condition on entries, or null for everything. */
-    private fun condition(query: String): String? {
+    private suspend fun condition(query: String): String? {
         val raw = query.trim()
         // `where ...` is raw BQL on purpose: it can only filter, since rledger query never writes.
         if (raw.startsWith("where ", ignoreCase = true)) {
             if (raw.length > QueryGuard.MAX_LENGTH) throw LedgerError.QueryInvalid("the search is longer than ${QueryGuard.MAX_LENGTH} characters", QueryGuard.Reason.TooLong)
-            return raw.substring(6).trim().ifEmpty { null }
+            val body = raw.substring(6).trim()
+            if (!Bql.balanced(body)) throw LedgerError.QueryInvalid("the parentheses in the where search don't match")
+            return body.ifEmpty { null }
         }
         return terms(query).map { t ->
-            dateCondition(t) ?: Bql.term(t)
-                ?: throw LedgerError.QueryInvalid("\"${t.substringBefore(':')}:\" isn't a search term: use desc:, payee:, acct:, tag:, date: or status:, or start with where")
+            dateCondition(t) ?: amountCondition(t) ?: Bql.term(t)
+                ?: throw LedgerError.QueryInvalid("\"${t.substringBefore(':')}:\" isn't a search term: use desc:, payee:, acct:, tag:, date:, amt: or status:, or start with where")
         }.joinToString(" AND ").ifEmpty { null }
+    }
+
+    /** `amt:N`: entries with a posting of at least N (either sign). BQL can't filter entries by posting amounts, so the matching ids are looked up first.
+     *  shortcut: the ids go into the query text, fine for a personal journal, not for a huge match. */
+    private suspend fun amountCondition(term: String): String? {
+        if (!term.startsWith("amt:")) return null
+        val n = Bql.amount(term.removePrefix("amt:"))
+        val ids = BqlJson.column(read("SELECT DISTINCT id FROM #postings WHERE abs(number(position)) >= $n", false))
+        return if (ids.isEmpty()) "id = -1" else "id IN (${ids.joinToString(",")})"
     }
 
     private fun dateCondition(term: String): String? {
@@ -263,9 +274,9 @@ class LocalLedgerEngine(
         // The account and its subaccounts, like an account register.
         val re = "^" + QueryBuilder.escapeRegex(account) + "(:|$)"
         val cond = condition(query)
-        val txns = transactionsWhere(listOfNotNull(cond?.let { "($it)" }, "has_account('$re')").joinToString(" AND "))
+        val txns = transactionsWhere(listOfNotNull(cond?.let { "($it)" }, "has_account(${Bql.literal(re)})").joinToString(" AND "))
         // shortcut: with a date filter the running balance starts at zero on the first row shown, not at the account's earlier balance.
-        val bql = "SELECT id, position, balance" + (cond?.let { " FROM $it" } ?: "") + " WHERE account ~ '$re'"
+        val bql = "SELECT id, position, balance" + (cond?.let { " FROM $it" } ?: "") + " WHERE account ~ ${Bql.literal(re)}"
         val rx = Regex(re)
         return read(bql).let { parse { BqlJson.register(it, txns) { a -> rx.containsMatchIn(a) } }.asReversed() }
     }

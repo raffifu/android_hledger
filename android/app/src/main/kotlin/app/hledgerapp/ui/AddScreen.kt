@@ -123,7 +123,8 @@ private fun EditView(app: LedgerApp, model: AddModel, checking: Boolean, focusAm
     val recent by app.recent.collectAsState()
     val health by app.health.collectAsState()
     val settings by app.settings.collectAsState()
-    val (commodity, style) = remember(recent) { app.defaultCommodity() }
+    val (main, style) = remember(recent) { app.defaultCommodity() }
+    val commodity = f.commodity(main)
     val today = model.today()
     var pickDate by remember { mutableStateOf(false) }
     val journalError = (health as? Load.Ready)?.value?.error
@@ -307,8 +308,8 @@ private fun ErrorBox(e: AddError, s: Strings) {
 private fun SavedView(app: LedgerApp, model: AddModel, done: AddPhase.Done, onSeeList: () -> Unit) {
     val s = Ledger.strings
     val c = Ledger.colors
-    val (commodity, _) = app.defaultCommodity()
     val settings by app.settings.collectAsState()
+    val commodity = model.form.collectAsState().value.commodity(app.defaultCommodity().first)
     val amount = done.amountLine.toBigDecimalOrNull()?.let { AmountFormat.format(Amount(commodity, it)) } ?: ""
     val line = when (model.form.collectAsState().value.kind) {
         TxnKind.Spending -> s.spent(amount)

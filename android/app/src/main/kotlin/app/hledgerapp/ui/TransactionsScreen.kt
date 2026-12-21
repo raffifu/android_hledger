@@ -294,6 +294,9 @@ private fun FilterSheet(app: LedgerApp, onDismiss: () -> Unit, onApply: (String)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(f.description, { f = f.copy(description = it) }, label = { Text(s.descriptionHas) }, singleLine = true,
                     placeholder = { Text("kopi") }, modifier = Modifier.weight(1f))
+                OutlinedTextField(f.amountAtLeast, { v -> f = f.copy(amountAtLeast = v.filter { it.isDigit() }) }, label = { Text(s.amountAtLeast) },
+                    singleLine = true, placeholder = { Text("100000") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f))
             }
             HorizontalDivider(color = c.outline)
             Mono(f.query().ifBlank { s.noFilters }, color = if (f.query().isBlank()) c.fg2 else c.fg)

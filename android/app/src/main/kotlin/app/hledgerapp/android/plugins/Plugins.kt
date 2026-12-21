@@ -28,6 +28,7 @@ import app.hledgerapp.android.MainActivity
 import app.hledgerapp.android.appStrings
 import app.hledgerapp.core.AmountStyle
 import app.hledgerapp.model.LedgerApp
+import app.hledgerapp.model.PLUGIN_COMMODITY
 import app.hledgerapp.plugin.Choice
 import app.hledgerapp.plugin.InboxItem
 import app.hledgerapp.plugin.InboxStore
@@ -247,8 +248,8 @@ object ProposalNotifications {
         val now = items.map { it.proposal.key }.toSet()
         for (gone in before - now) nm.cancel(id(gone))
         if (nm.areNotificationsEnabled()) {
-            val (commodity, style) = ledger.defaultCommodity()
-            for (item in items) runCatching { nm.notify(id(item.proposal.key), build(context, item, commodity, style)) }
+            val style = ledger.defaultCommodity().second
+            for (item in items) runCatching { nm.notify(id(item.proposal.key), build(context, item, PLUGIN_COMMODITY, style)) }
         }
         prefs.edit().putStringSet("shown", now).apply()
     }
