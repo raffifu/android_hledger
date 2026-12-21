@@ -70,11 +70,9 @@ object QueryBuilder {
 
     fun payee(name: String): String = "payee:^" + escapeRegex(name) + "$"
 
-    fun amountAtLeast(n: String): String? = n.trim().takeIf { it.matches(Regex("""\d+""")) }?.let { "amt:>=$it" }
-
     fun status(s: Status): String = "status:" + s.mark
 
-    fun tag(name: String, value: String? = null): String = if (value.isNullOrEmpty()) "tag:$name" else "tag:$name=$value"
+    fun tag(name: String): String = "tag:$name"
 
     fun period(p: Period): String? = when (p) {
         Period.ThisMonth -> "date:thismonth"
@@ -83,10 +81,35 @@ object QueryBuilder {
         is Period.Custom -> "date:${p.start}..${p.end}"
     }
 
-    /** "Plain words match account names, as in hledger": offers desc:word for a bare word. */
-    fun suggestDescription(terms: List<String>): List<String>? {
-        val i = terms.indexOfFirst { !it.contains(':') }
-        if (i < 0) return null
-        return terms.toMutableList().also { it[i] = "desc:" + it[i] }
+}
+
+/** Quotes a value as a BQL string literal. BQL literals have no escapes, so quotes and control characters become regex escapes. */
+object Bql {
+    fun literal(s: String): String =
+        "'" + s.map { c -> if (c == '\'' || c < ' ') "\\x%02X".format(c.code) else c.toString() }.joinToString("") + "'"
+
+    // A term's value is a regex, as with hledger's; literal() is the only thing between it and the query.
+    private fun matches(column: String, v: String) = "$column ~ ${literal(v)}"
+
+    private val TAG = Regex("""[\w/.-]+""")
+
+    /** One short term as a BQL condition on entries; null when it isn't a short term this guard knows. */
+    fun term(t: String): String? {
+        val key = t.substringBefore(':')
+        val v = t.substringAfter(':', "")
+        return when {
+            ':' !in t || key == "desc" -> (if (':' in t) v else t).let { "(${matches("payee", it)} OR ${matches("narration", it)})" }
+            key == "payee" -> matches("payee", v)
+            key == "acct" -> "has_account(${literal(v)})"
+            key == "tag" -> v.removePrefix("#").takeIf { TAG.matches(it) }?.let { "${literal(it)} IN tags" }
+                ?: throw LedgerError.QueryInvalid("\"$v\" isn't a tag name like trip or 2026-bali")
+            key == "status" -> when (v) {
+                "!" -> "flag = '!'"
+                "*" -> "flag = '*'"
+                "" -> "TRUE"
+                else -> throw LedgerError.QueryInvalid("status: takes ! or *")
+            }
+            else -> null
+        }
     }
 }

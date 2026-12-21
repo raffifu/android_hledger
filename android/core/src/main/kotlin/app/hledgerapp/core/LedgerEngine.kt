@@ -201,10 +201,18 @@ class LocalLedgerEngine(
     }
 
     /** The search as a BQL condition on entries, or null for everything. */
-    // shortcut: only date: terms become BQL; task 4 translates the other short terms and passes raw where clauses.
-    private fun condition(terms: List<String>): String? =
-        terms.map { t -> dateCondition(t) ?: throw LedgerError.QueryInvalid("searching by \"$t\" doesn't work yet: only date: terms do") }
-            .joinToString(" AND ").ifEmpty { null }
+    private fun condition(query: String): String? {
+        val raw = query.trim()
+        // `where ...` is raw BQL on purpose: it can only filter, since rledger query never writes.
+        if (raw.startsWith("where ", ignoreCase = true)) {
+            if (raw.length > QueryGuard.MAX_LENGTH) throw LedgerError.QueryInvalid("the search is longer than ${QueryGuard.MAX_LENGTH} characters", QueryGuard.Reason.TooLong)
+            return raw.substring(6).trim().ifEmpty { null }
+        }
+        return terms(query).map { t ->
+            dateCondition(t) ?: Bql.term(t)
+                ?: throw LedgerError.QueryInvalid("\"${t.substringBefore(':')}:\" isn't a search term: use desc:, payee:, acct:, tag:, date: or status:, or start with where")
+        }.joinToString(" AND ").ifEmpty { null }
+    }
 
     private fun dateCondition(term: String): String? {
         if (!term.startsWith("date:")) return null
@@ -247,12 +255,12 @@ class LocalLedgerEngine(
         return read(bql, false).let { parse { BqlJson.recap(it, custom?.start, custom?.end) } }
     }
 
-    override suspend fun transactions(query: String): List<Transaction> = transactionsWhere(condition(terms(query))).asReversed()
+    override suspend fun transactions(query: String): List<Transaction> = transactionsWhere(condition(query)).asReversed()
 
     override suspend fun register(account: String, query: String): List<RegisterRow> {
         // The account and its subaccounts, as hledger's aregister.
         val re = "^" + QueryBuilder.escapeRegex(account) + "(:|$)"
-        val cond = condition(terms(query))
+        val cond = condition(query)
         val txns = transactionsWhere(listOfNotNull(cond?.let { "($it)" }, "has_account('$re')").joinToString(" AND "))
         // shortcut: with a date filter the running balance starts at zero on the first row shown, not at the account's earlier balance.
         val bql = "SELECT id, position, balance" + (cond?.let { " FROM $it" } ?: "") + " WHERE account ~ '$re'"

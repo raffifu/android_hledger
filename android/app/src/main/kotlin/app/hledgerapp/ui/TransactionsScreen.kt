@@ -139,10 +139,8 @@ fun TransactionsScreen(app: LedgerApp, model: TransactionsModel, nav: Navigator)
             }
             list == null -> Loading(s)
             list.isEmpty() -> {
-                val suggestion = model.suggestion()
-                EmptyState(s.noneMatch, if (suggestion != null) s.plainWordsHint else s.widenHint) {
+                EmptyState(s.noneMatch, s.widenHint) {
                     ChipRow {
-                        if (suggestion != null) Chip(suggestion, false, { model.run(suggestion) }, mono = true)
                         if (model.terms().isNotEmpty()) SecondaryButton(s.removeLastFilter) { model.dropLast() }
                     }
                 }
@@ -267,9 +265,6 @@ private fun FilterSheet(app: LedgerApp, onDismiss: () -> Unit, onApply: (String)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(f.description, { f = f.copy(description = it) }, label = { Text(s.descriptionHas) }, singleLine = true,
                     placeholder = { Text("kopi") }, modifier = Modifier.weight(1f))
-                OutlinedTextField(f.amountAtLeast, { v -> f = f.copy(amountAtLeast = v.filter { it.isDigit() }) }, label = { Text(s.amountAtLeast) },
-                    singleLine = true, placeholder = { Text("100000") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f))
             }
             HorizontalDivider(color = c.outline)
             Mono(f.query().ifBlank { s.noFilters }, color = if (f.query().isBlank()) c.fg2 else c.fg)
