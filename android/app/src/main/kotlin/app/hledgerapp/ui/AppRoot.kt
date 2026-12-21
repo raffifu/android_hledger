@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -32,6 +32,7 @@ import app.hledgerapp.model.TransactionsModel
 sealed interface Route {
     data object Accounts : Route
     data object Transactions : Route
+    /** Pushed from the gear on each tab screen, so back returns to that tab. */
     data object Settings : Route
     data class Register(val account: String) : Route
     data class Detail(val transaction: Transaction) : Route
@@ -79,7 +80,7 @@ fun AppRoot(app: LedgerApp, nav: Navigator) {
     }
 
     val current = nav.current
-    val tabs = listOf(Route.Accounts, Route.Transactions, Route.Settings)
+    val tabs = listOf(Route.Accounts, Route.Transactions, Route.Inbox)
     val s = Ledger.strings
     val c = Ledger.colors
     Scaffold(
@@ -91,13 +92,12 @@ fun AppRoot(app: LedgerApp, nav: Navigator) {
                         val (label, icon) = when (t) {
                             Route.Accounts -> s.accounts to Icons.Outlined.AccountBalanceWallet
                             Route.Transactions -> s.transactions to Icons.AutoMirrored.Outlined.ReceiptLong
-                            else -> s.settings to Icons.Outlined.Settings
+                            else -> s.inbox to Icons.Outlined.Inbox
                         }
                         NavigationBarItem(
                             selected = current == t, onClick = { nav.tab(t) },
                             icon = {
-                                // The inbox's count rides on Transactions, where the inbox opens from.
-                                if (t == Route.Transactions && waiting > 0) BadgedBox(badge = { Badge { Text(waiting.toString()) } }) { Icon(icon, contentDescription = null) }
+                                if (t == Route.Inbox && waiting > 0) BadgedBox(badge = { Badge { Text(waiting.toString()) } }) { Icon(icon, contentDescription = null) }
                                 else Icon(icon, contentDescription = null)
                             }, label = { Text(label) },
                             colors = NavigationBarItemDefaults.colors(indicatorColor = c.primaryContainer),

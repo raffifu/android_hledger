@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -29,8 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.hledgerapp.core.Amount
 import app.hledgerapp.core.AmountStyle
@@ -78,11 +75,10 @@ fun InboxScreen(app: LedgerApp, host: PluginHost, nav: Navigator) {
     LaunchedEffect(Unit) { syncNow() }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back) }
-            Text(s.inbox, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
-            if (busy) CircularProgressIndicator(Modifier.padding(12.dp).padding(end = 4.dp), strokeWidth = 2.dp)
+        ScreenHeader(s.inbox) {
+            if (busy) CircularProgressIndicator(Modifier.padding(12.dp), strokeWidth = 2.dp)
             else IconButton(onClick = { syncNow() }) { Icon(Icons.Filled.Refresh, contentDescription = s.checkNow) }
+            SettingsButton(nav)
         }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(problems.entries.toList(), key = { "problem:" + it.key }) { (id, msg) ->

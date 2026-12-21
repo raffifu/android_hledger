@@ -86,14 +86,9 @@ fun TransactionsScreen(app: LedgerApp, model: TransactionsModel, nav: Navigator)
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(s.transactions) {
-            SyncBadge(app) { nav.tab(Route.Settings) }
+            SyncBadge(app) { nav.push(Route.Settings) }
             if (journalError == null) IconButton(onClick = { nav.push(Route.Add()) }) { Icon(Icons.Filled.Add, contentDescription = s.addTransaction) }
-        }
-        val inbox = LocalPlugins.current?.host?.items?.collectAsState()?.value?.size ?: 0
-        if (inbox > 0) {
-            Notice(s.inboxWaiting(inbox), tone = Tone.Plain, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                LinkButton(s.open) { nav.push(Route.Inbox) }
-            }
+            SettingsButton(nav)
         }
         Column(Modifier.padding(horizontal = 16.dp)) {
             OutlinedTextField(

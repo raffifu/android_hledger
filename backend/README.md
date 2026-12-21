@@ -3,8 +3,8 @@
 Bank Jago sends a mail for every transaction. This Worker reads those mails, works
 out what each one is, and queues it for the **Jago plugin in this hledger Android
 app** (`android/plugins/jago`),
-which asks for a category in a notification and writes the entry into your hledger
-journal, through hledger's strict check. The journal on your phone is the record of
+which asks for a category in a notification and writes the entry into your beancount
+journal, through rustledger's check. The journal on your phone is the record of
 money; D1 only keeps each transaction until the phone says it's written.
 
 ```
@@ -27,7 +27,7 @@ plan, ntfy's public server, and the Gmail API and Pub/Sub inside their free quot
 
 | Folder | What it is |
 |---|---|
-| `backend/` | The Cloudflare Python Worker. Light DDD: `domain` (mail parser, classification, hledger), `application` (services), `infrastructure` (D1, KV, R2, Google, UnifiedPush), `api` (FastAPI routes). |
+| `backend/` | The Cloudflare Python Worker. Light DDD: `domain` (mail parser, classification, beancount rendering), `application` (services), `infrastructure` (D1, KV, R2, Google, UnifiedPush), `api` (FastAPI routes). |
 | `backend/tests/` | Tests on made-up sample mails, run by GitHub Actions. No real mail, amount or name is in this repo. |
 | `backend/migrations/` | The D1 database schema. |
 | `backend/docs/cpu-check.md` | What I measured about the free plan's 10 ms CPU limit. |
@@ -62,7 +62,7 @@ Cloudflare accounts. This section says how each piece is made, for a fresh start
 
 You need: the Google account that gets the Jago mails, a Cloudflare account,
 [uv](https://docs.astral.sh/uv/), Node.js, Android Studio and, for reports,
-hledger.
+rustledger (`rledger`).
 
 ### 1. Google Cloud (Gmail and Pub/Sub)
 
@@ -161,24 +161,28 @@ curl -X POST -H "X-Admin-Token: <ADMIN_TOKEN>" https://<your worker>/admin/sync
 4. Press **Turn on instant alerts** and pick ntfy. Without it the plugin still checks
    every 15 minutes or so, and whenever the app opens.
 5. Check the account map: each Jago pocket and category goes to an account your
-   journal declares. **Declare missing accounts** adds `account` lines for any that
+   journal declares. **Declare missing accounts** adds `2000-01-01 open` lines for any that
    aren't, through the same strict check.
 
 For family members (milestone 5 of the plan): the plugin's **Invite** makes a code
 that works once within 48 hours, entered in the same Pair box on their phone.
 
-### 5. hledger reports
+### 5. Reports
 
-Every Jago entry in your journal carries `jago:<id>` and `method:<qris, transfer, ...>`
-tags, so the usual reports work on your own journal:
+Every Jago entry in your journal carries `jago: "<id>"` and `method: "<qris, transfer, ...>"`
+metadata, always in IDR (`45000 IDR`), so BQL queries work on your own journal:
 
-```sh
-hledger balance expenses -M tag:jago          # Jago spending by category per month
-hledger register tag:method=qris              # every QRIS payment
+```sql
+-- Jago spending by category per month
+SELECT year, month, account, sum(position) WHERE account ~ '^Expenses' AND entry_meta('jago') != NULL GROUP BY 1, 2, 3
+-- every QRIS payment
+SELECT date, payee, account, position WHERE entry_meta('method') = 'qris'
 ```
 
-`/export/journal` still renders the old `IDR 45000` journal for debugging; the
-plugin doesn't use it.
+`/export/journal` renders the same entries as a stand-alone beancount file (with an
+`open` line for each account it uses) for debugging; the plugin doesn't use it.
+The Worker keeps lowercase hledger-style account names (`expenses:food`); the export
+capitalises them (`Expenses:Food`).
 
 ## API for the plugin
 
@@ -217,8 +221,8 @@ uv run pytest
 
 The tests use made-up mails in `backend/tests/fixtures/` (rebuilt by
 `make_fixtures.py`), SQLite in place of D1, fake Google and ntfy servers, and
-keys generated during the test. The hledger test runs `hledger check` when
-hledger is installed.
+keys generated during the test. The journal test runs `rledger check` when rledger is
+on the PATH or `RLEDGER_TEST_BINARY` points at it.
 
 ## Privacy
 

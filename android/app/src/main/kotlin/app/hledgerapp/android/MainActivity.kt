@@ -245,8 +245,7 @@ class MainActivity : ComponentActivity() {
             if (!app.ledger.settings.value.configured) { nav.tab(Route.Setup); return }
             val key = intent.getStringExtra(ProposalNotifications.EXTRA_KEY)
             val item = key?.let { k -> app.plugins.items.value.firstOrNull { it.proposal.key == k } }
-            nav.tab(Route.Transactions)
-            nav.push(Route.Inbox)
+            nav.tab(Route.Inbox)
             // Other: straight into the Add screen, filled in; a failed or doubtful one shows in the inbox with its note.
             if (item != null && item.state == ItemState.Waiting) app.plugins.form(item.proposal.key)?.let { nav.push(Route.Add(it, focusAmount = false)) }
             return

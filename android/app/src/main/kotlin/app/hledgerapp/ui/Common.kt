@@ -132,11 +132,10 @@ fun Chip(label: String, selected: Boolean, onClick: () -> Unit, mono: Boolean = 
     FilterChip(
         selected = selected, onClick = onClick,
         label = { Text(label, style = if (mono) Ledger.monoStyle else MaterialTheme.typography.labelLarge) },
-        modifier = Modifier.heightIn(min = 40.dp),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(8.dp),
         colors = FilterChipDefaults.filterChipColors(
             containerColor = androidx.compose.ui.graphics.Color.Transparent,
-            labelColor = c.fg2,
+            labelColor = c.fg,
             selectedContainerColor = c.primaryContainer,
             selectedLabelColor = c.onPrimaryContainer,
         ),

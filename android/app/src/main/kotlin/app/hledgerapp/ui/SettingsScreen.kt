@@ -96,7 +96,7 @@ fun SettingsScreen(app: LedgerApp, nav: Navigator) {
     val today = LocalDate.now(ui.zone)
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-        ScreenHeader(s.settings)
+        BackHeader(s.settings, onBack = { nav.pop() })
         // Sync and check status, as in the mockup
         val err = h?.error
         val problem = sync.problem
