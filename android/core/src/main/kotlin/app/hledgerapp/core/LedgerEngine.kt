@@ -52,8 +52,6 @@ interface LedgerEngine {
     suspend fun payees(): List<String>
     /** Runs `rledger check` on [journal] (which may be a candidate file) and returns the error, if any. Beancount is always strict. */
     suspend fun check(journal: File): LedgerError.JournalInvalid?
-    /** Reads [journal] with `print`, for verifying a candidate after writing it. */
-    suspend fun printFile(journal: File, query: List<String> = emptyList()): List<Transaction>
     /** Forget cached answers, for example after a sync. */
     fun invalidate()
 }
@@ -267,16 +265,4 @@ class LocalLedgerEngine(
 
     override suspend fun payees(): List<String> =
         BqlJson.column(read("SELECT DISTINCT payee FROM #transactions WHERE payee IS NOT NULL ORDER BY payee", false))
-
-    override suspend fun printFile(journal: File, query: List<String>): List<Transaction> {
-        val cond = condition(query)
-        suspend fun q(bql: String): String {
-            val r = exec(queryArgs(bql, journal))
-            if (r.exitCode != 0) throw LedgerError.Failed(HledgerErrors.clean(r.stderr))
-            return r.stdout
-        }
-        val e = q(entriesBql(cond))
-        val p = q(postingsBql(cond))
-        return parse { BqlJson.transactions(e, p) }
-    }
 }

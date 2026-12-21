@@ -22,10 +22,10 @@ class WidgetSnapshotTest {
     @Test fun showsHledgersExpensesForTheMonth() {
         val s = WidgetSnapshot.build(recap(), recent, known, waiting = 2, journalError = false, now = now)
         assertTrue(s.configured)
-        // rledger: IDR 450000 of expenses in December (groceries 412.000 + eating out 38.000)
+        // rledger: Rp450.000 of expenses in December (groceries 412.000 + eating out 38.000)
         assertNotNull(s.spent)
-        assertTrue(s.spent!!, s.spent!!.contains("450000"))
-        assertFalse(s.spent!!.contains("12500000"))
+        assertTrue(s.spent!!, s.spent!!.contains("450.000"))
+        assertFalse(s.spent!!.contains("12.500.000"))
         assertEquals("2026-12", s.month)
         assertEquals(2, s.waiting)
     }
