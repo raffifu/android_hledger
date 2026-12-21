@@ -79,23 +79,23 @@ class WriterAndMergeTest {
     }
 
     @Test fun gitSyncMergesJournalLinesFromTwoDevices() {
-        val (remote, laptop) = laptopAndRemote("main.journal", "2026-12-01 A\n  a  1\n  b\n")
+        val (remote, laptop) = laptopAndRemote("main.beancount", "2026-12-01 A\n  a  1\n  b\n")
         val phoneDir = tmp()
         val phone = GitSync(phoneDir, { GitAuthor("Phone", "phone@example.invalid") }, { null })
         phone.cloneFrom(remote.toURI().toString())
         // both add an entry
-        File(phoneDir, "main.journal").appendText("\n2026-12-20 Phone\n  a  2\n  b\n")
-        assertTrue(phone.commit(listOf("main.journal"), "Add Phone"))
+        File(phoneDir, "main.beancount").appendText("\n2026-12-20 Phone\n  a  2\n  b\n")
+        assertTrue(phone.commit(listOf("main.beancount"), "Add Phone"))
         Git.open(laptop).use { g ->
-            File(laptop, "main.journal").appendText("\n2026-12-20 Laptop\n  a  3\n  b\n")
-            g.add().addFilepattern("main.journal").call()
+            File(laptop, "main.beancount").appendText("\n2026-12-20 Laptop\n  a  3\n  b\n")
+            g.add().addFilepattern("main.beancount").call()
             g.commit().setMessage("laptop").setAuthor("t", "t@x").setSign(false).call()
             g.push().setRemote("origin").add("main").call()
         }
         assertEquals(GitSync.PushResult.Rejected, phone.push())
         val r = phone.pull()
         assertTrue(r.toString(), r is PullResult.Merged)
-        val text = File(phoneDir, "main.journal").readText()
+        val text = File(phoneDir, "main.beancount").readText()
         assertTrue(text, text.contains("Phone") && text.contains("Laptop"))
         assertEquals(GitSync.PushResult.Pushed, phone.push())
         assertEquals(0, phone.state().ahead)
