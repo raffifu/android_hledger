@@ -43,6 +43,8 @@ data class AddForm(
     val moreOpen: Boolean = false,
     val split: Boolean = false,
     val lines: List<SplitLine> = emptyList(),
+    /** Metadata lines kept from a plugin proposal, so a save from the Add screen is still recognised. */
+    val meta: List<Pair<String, String>> = emptyList(),
 ) {
     fun date(today: LocalDate): LocalDate = when (date) {
         DateChoice.Today -> today
@@ -64,7 +66,7 @@ data class AddForm(
             TxnKind.Income -> listOf(DraftPosting(account, amt), DraftPosting(category, null))
             else -> listOf(DraftPosting(category, amt), DraftPosting(account, null))
         }
-        return EntryDraft(date(today), status, description.trim(), note.trim(), postings = postings)
+        return EntryDraft(date(today), status, description.trim(), note.trim(), meta = meta, postings = postings)
     }
 
     fun problems(today: LocalDate, commodity: String, style: AmountStyle): List<DraftProblem> {

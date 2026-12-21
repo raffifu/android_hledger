@@ -47,7 +47,7 @@ object JagoMapper {
         val name = pocket?.takeIf { it.isNotBlank() } ?: "Main"
         cfg.pockets[name]?.let { return it }
         val leaf = "jago:" + slug(name)
-        return accounts.firstOrNull { it.startsWith("assets") && (it.endsWith(":$leaf") || it == leaf) } ?: "assets:jago:${slug(name)}"
+        return accounts.firstOrNull { it.startsWith("assets", true) && (it.endsWith(":$leaf", true) || it.equals(leaf, true)) } ?: "assets:jago:${slug(name)}"
     }
 
     fun categoryAccount(c: JagoCategory, cfg: JagoConfig): String = cfg.categories[c.id] ?: c.account

@@ -13,8 +13,8 @@ class PluginApiTest {
         account = "assets:jago:main", tags = listOf(Tag("method", "qris"), Tag("note", "a, b; c")),
     )
 
-    @Test fun commentCarriesTheIdTagFirst() {
-        assertEquals("jago:01JFX7Q2, method:qris, note:a  b  c", p.comment())
+    @Test fun metaCarriesThePluginIdFirst() {
+        assertEquals(listOf("jago" to "01JFX7Q2", "method" to "qris", "note" to "a, b; c"), p.meta())
         assertEquals("jago:01JFX7Q2", p.key)
     }
 

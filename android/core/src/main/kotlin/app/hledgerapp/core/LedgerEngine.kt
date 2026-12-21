@@ -50,6 +50,8 @@ interface LedgerEngine {
     suspend fun register(account: String, query: String): List<RegisterRow>
     suspend fun accounts(): List<AccountInfo>
     suspend fun payees(): List<String>
+    /** Transactions carrying metadata [key] (a plugin's id), with the metadata in their tags. */
+    suspend fun withMeta(key: String): List<Transaction>
     /** Runs `rledger check` on [journal] (which may be a candidate file) and returns the error, if any. Beancount is always strict. */
     suspend fun check(journal: File): LedgerError.JournalInvalid?
     /** Forget cached answers, for example after a sync. */
@@ -258,6 +260,11 @@ class LocalLedgerEngine(
         val bql = "SELECT id, position, balance" + (cond?.let { " FROM $it" } ?: "") + " WHERE account ~ '$re'"
         val rx = Regex(re)
         return read(bql).let { parse { BqlJson.register(it, txns) { a -> rx.containsMatchIn(a) } }.asReversed() }
+    }
+
+    override suspend fun withMeta(key: String): List<Transaction> {
+        require(key.matches(Regex("[a-z][A-Za-z0-9_-]*"))) { "bad metadata key $key" }
+        return transactionsWhere("entry_meta('$key') IS NOT NULL").asReversed()
     }
 
     override suspend fun accounts(): List<AccountInfo> =

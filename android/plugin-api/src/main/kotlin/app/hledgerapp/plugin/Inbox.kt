@@ -78,7 +78,7 @@ object Doubles {
             if (e.tags.any { it.first == p.pluginId }) return@firstOrNull false
             val d = runCatching { java.time.LocalDate.parse(e.date) }.getOrNull() ?: return@firstOrNull false
             if (kotlin.math.abs(d.toEpochDay() - day.toEpochDay()) > 1) return@firstOrNull false
-            e.postings.any { (acct, amt) -> acct == p.account && amt != null && kotlin.math.abs(amt) == p.amount }
+            e.postings.any { (acct, amt) -> acct.equals(p.account, ignoreCase = true) && amt != null && kotlin.math.abs(amt) == p.amount }
         }
     }
 

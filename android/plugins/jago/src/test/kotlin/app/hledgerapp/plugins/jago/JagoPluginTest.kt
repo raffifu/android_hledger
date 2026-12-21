@@ -42,7 +42,7 @@ class JagoPluginTest {
         assertNull(p.target)
         assertEquals(listOf("Food", "Home"), p.choices.map { it.label })
         assertEquals("assets:jago:main", p.account)
-        assertEquals("jago:t1, method:qris", p.comment())
+        assertEquals(listOf("jago" to "t1", "method" to "qris"), p.meta())
         assertEquals(false, p.auto)
     }
 

@@ -84,11 +84,11 @@ class JournalAppender(
     }
 
     /**
-     * Adds `account` declarations for [accounts] (strict mode refuses an account the journal doesn't declare), with the
+     * Adds `2000-01-01 open` lines (no currency restriction) for [accounts] (strict mode refuses an account the journal doesn't declare), with the
      * same care as an entry: candidate first, rledger's check with the rest of the journal, then the swap.
      */
     suspend fun declare(accounts: List<String>, target: File = main()): AppendResult {
-        val names = accounts.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val names = accounts.map { JournalWriter.account(it) }.filter { it.isNotEmpty() }.distinct()
         if (names.isEmpty() || names.any { badName.containsMatchIn(it) }) return AppendResult.Incomplete(listOf(DraftProblem.BadAccountName))
         val mainFile = main()
         engine.check(mainFile)?.let { return AppendResult.JournalBroken(it) }
@@ -96,7 +96,7 @@ class JournalAppender(
         if (!target.canWrite()) return AppendResult.NotWritable("can't write ${target.absolutePath}")
         val beforeStamp = target.lastModified() to target.length()
         val existing = target.readText()
-        val block = names.joinToString("\n") { "account $it" } + "\n"
+        val block = names.joinToString("\n") { "2000-01-01 open $it" } + "\n"
         val newText = existing + JournalWriter.appendText(existing, block)
         val line = JournalWriter.startLine(existing, block)
         val sameFile = target.canonicalFile == mainFile.canonicalFile
