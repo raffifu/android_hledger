@@ -170,7 +170,6 @@ sealed interface AddPhase {
 sealed interface AddError {
     data class Form(val problems: List<app.hledgerapp.core.DraftProblem>) : AddError
     data class Hledger(val message: String) : AddError
-    data class Misread(val text: String) : AddError
     data class JournalBroken(val message: String) : AddError
     data class Other(val message: String) : AddError
 }
@@ -212,7 +211,6 @@ class AddModel(private val app: LedgerApp, private val scope: CoroutineScope, st
                     _phase.value = AddPhase.Editing
                     _error.value = when (val r = out.result) {
                         is AppendResult.Rejected -> AddError.Hledger(r.error.message ?: "")
-                        is AppendResult.Misread -> AddError.Misread(r.wanted)
                         is AppendResult.JournalBroken -> AddError.JournalBroken(r.error.message ?: "")
                         is AppendResult.Incomplete -> AddError.Form(r.problems)
                         is AppendResult.NotWritable -> AddError.Other(r.message)

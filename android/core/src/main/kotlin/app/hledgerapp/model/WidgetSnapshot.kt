@@ -3,7 +3,6 @@ package app.hledgerapp.model
 import app.hledgerapp.core.AccountInfo
 import app.hledgerapp.core.Amount
 import app.hledgerapp.core.AmountFormat
-import app.hledgerapp.core.AmountStyle
 import app.hledgerapp.core.Recap
 import app.hledgerapp.core.Transaction
 import kotlinx.serialization.Serializable
@@ -81,7 +80,7 @@ data class WidgetSnapshot(
         /** A month with no spending yet: zero in the commodity most entries use. */
         private fun zero(recent: List<Transaction>): Amount {
             val a = recent.asSequence().flatMap { it.postings.asSequence() }.flatMap { it.amounts.asSequence() }.firstOrNull()
-            return a?.copy(quantity = BigDecimal.ZERO) ?: Amount("Rp", BigDecimal.ZERO, AmountStyle.RUPIAH)
+            return a?.copy(quantity = BigDecimal.ZERO) ?: Amount("IDR", BigDecimal.ZERO)
         }
     }
 }

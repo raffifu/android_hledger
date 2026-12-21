@@ -57,7 +57,7 @@ class PluginHostTest {
             override val zone: ZoneId = ZoneId.of("Asia/Jakarta")
             override fun hasAllFilesAccess() = true
         }
-        val app = LedgerApp(platform, MemorySettingsStore(AppSettings(source = JournalSource.Folder(j.parentFile.absolutePath), plugins = setOf("jago"))), scope)
+        val app = LedgerApp(platform, MemorySettingsStore(AppSettings(source = JournalSource.Folder(j.parentFile.absolutePath), mainFile = j.name, plugins = setOf("jago"))), scope)
         val plugin = FakePlugin()
         val storage = MemoryPluginStorage()
         return Triple(app, PluginHost(app, InboxStore(File(files, "inbox.json")), listOf(plugin), { storage }), plugin)
@@ -65,18 +65,18 @@ class PluginHostTest {
 
     private fun spend(id: String, amount: Long, target: String? = null, auto: Boolean = target != null, date: String = "2026-12-20") = Proposal(
         pluginId = "jago", id = id, date = date, amount = amount, payee = "Warung Contoh", flow = Flow.Spending,
-        account = "assets:bank:jago:main", target = target, auto = auto,
-        choices = listOf(Choice("Eating out", "expenses:food:eating-out", "c1"), Choice("Groceries", "expenses:food:groceries", "c2")),
+        account = "Assets:Bank:Jago:Main", target = target, auto = auto,
+        choices = listOf(Choice("Eating out", "Expenses:Food:Eating-Out", "c1"), Choice("Groceries", "Expenses:Food:Groceries", "c2")),
         tags = listOf(Tag("method", "qris")), detail = "QRIS",
     )
 
-    @Ignore("task 3: needs the beancount writer and read-back") @Test fun autoProposalIsWrittenOnceWithTags() = runBlocking {
+    @Ignore("task 6: needs jago metadata, BQL reads of it and open lines") @Test fun autoProposalIsWrittenOnceWithTags() = runBlocking {
         val (app, host, plugin) = setup()
-        plugin.next = listOf(spend("T1", 45000, "expenses:food:eating-out"))
+        plugin.next = listOf(spend("T1", 45000, "Expenses:Food:Eating-Out"))
         host.sync(plugin)
         val text = app.mainJournal()!!.readText()
         assertTrue(text, text.contains("2026-12-20 Warung Contoh  ; jago:T1, method:qris"))
-        assertTrue(text, text.contains("Rp45.000"))
+        assertTrue(text, text.contains("45000 IDR"))
         assertTrue(host.items.value.isEmpty())
         assertEquals(listOf("T1" to Resolution.Written), plugin.resolved)
         // The server didn't hear and offers it again: the journal's tag wins, nothing is written twice.
@@ -85,7 +85,7 @@ class PluginHostTest {
         assertEquals(2, plugin.resolved.size)
     }
 
-    @Ignore("task 3: needs the beancount writer and read-back") @Test fun waitingProposalSavesOnPick() = runBlocking {
+    @Test fun waitingProposalSavesOnPick() = runBlocking {
         val (app, host, plugin) = setup()
         plugin.next = listOf(spend("T2", 27000, date = "2026-12-18"))
         host.sync(plugin)
@@ -94,14 +94,15 @@ class PluginHostTest {
         assertEquals(ItemState.Waiting, item.state)
         val out = host.pick(item.proposal.key, item.proposal.choices[1])
         assertTrue(out.toString(), out is PickOutcome.Saved)
-        assertTrue(app.mainJournal()!!.readText().contains("expenses:food:groceries"))
+        assertTrue(app.mainJournal()!!.readText().contains("2026-12-18 * \"Warung Contoh\""))
+        assertTrue(app.mainJournal()!!.readText().contains("  Expenses:Food:Groceries  27000 IDR\n"))
         assertTrue(host.items.value.isEmpty())
     }
 
-    @Ignore("task 3: needs the beancount writer and read-back") @Test fun handTypedEntryLooksAlreadyAdded() = runBlocking {
+    @Ignore("task 6: needs jago metadata, BQL reads of it and open lines") @Test fun handTypedEntryLooksAlreadyAdded() = runBlocking {
         val (_, host, plugin) = setup()
         // The fixture has Superindo, Rp412.000 from assets:bank:jago:main on 2026-12-19, typed by hand.
-        plugin.next = listOf(spend("T3", 412000, "expenses:food:groceries", date = "2026-12-20"))
+        plugin.next = listOf(spend("T3", 412000, "Expenses:Food:Groceries", date = "2026-12-20"))
         host.sync(plugin)
         val item = host.items.value.single()
         assertEquals(ItemState.LooksAdded, item.state)
@@ -110,7 +111,7 @@ class PluginHostTest {
         assertEquals(listOf("T3" to Resolution.AlreadyInJournal), plugin.resolved)
     }
 
-    @Ignore("task 3: needs the beancount writer and read-back") @Test fun undeclaredAccountFailsUntilDeclared() = runBlocking {
+    @Ignore("task 6: needs jago metadata, BQL reads of it and open lines") @Test fun undeclaredAccountFailsUntilDeclared() = runBlocking {
         val (app, host, plugin) = setup()
         plugin.next = listOf(spend("T4", 15000, "expenses:charity", date = "2026-12-21"))
         host.sync(plugin)

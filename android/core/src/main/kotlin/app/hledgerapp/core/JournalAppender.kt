@@ -8,16 +8,14 @@ import java.time.format.DateTimeFormatter
 
 sealed interface AppendResult {
     /** Written and checked. [line] is where the entry starts in [file]. */
-    data class Saved(val text: String, val file: File, val line: Int, val transaction: Transaction?) : AppendResult
+    data class Saved(val text: String, val file: File, val line: Int) : AppendResult
 
     /** The form itself is incomplete; nothing ran. */
     data class Incomplete(val problems: List<DraftProblem>) : AppendResult
 
-    /** hledger refused the entry with the rest of the journal. Nothing was saved. */
+    /** rledger refused the entry with the rest of the journal. Nothing was saved. */
     data class Rejected(val error: LedgerError.JournalInvalid) : AppendResult
 
-    /** hledger read back different amounts than the form meant, for example 45.000 read as 45. Nothing was saved. */
-    data class Misread(val wanted: String, val read: Transaction?) : AppendResult
 
     /** The journal already has an error from another edit, so adding is paused. */
     data class JournalBroken(val error: LedgerError.JournalInvalid) : AppendResult
@@ -30,8 +28,7 @@ sealed interface AppendResult {
 
 /**
  * Appends a new entry so that a bad entry is never left in the journal:
- * write a candidate, let rledger check it with every other file, read the new entry back
- * to make sure hledger understood the amounts as typed, and only then replace the file.
+ * write a candidate, let rledger check it with every other file, and only then replace the file.
  */
 class JournalAppender(
     private val engine: LedgerEngine,
@@ -56,18 +53,16 @@ class JournalAppender(
         try {
             candidate.writeText(newText)
             if (sameFile) {
-                // The candidate stands in for the main file; hledger never sees a half-checked journal.
+                // The candidate stands in for the main file; rledger never sees a half-checked journal.
                 engine.check(candidate)?.let { return AppendResult.Rejected(rename(it, candidate, target)) }
-                val read = readBack(candidate, draft, line)
-                if (read !is ReadBack.Ok) return AppendResult.Misread(entry, (read as? ReadBack.Wrong)?.txn)
                 if ((target.lastModified() to target.length()) != beforeStamp) return AppendResult.ChangedMeanwhile
                 backup(target)
                 move(candidate, target)
                 engine.invalidate()
-                return AppendResult.Saved(entry, target, line, read.txn)
+                return AppendResult.Saved(entry, target, line)
             } else {
-                // An included file: hledger has to read it through the main file, so swap it in, check, and
-                // put the old text back if hledger refuses.
+                // An included file: rledger has to read it through the main file, so swap it in, check, and
+                // put the old text back if rledger refuses.
                 if ((target.lastModified() to target.length()) != beforeStamp) return AppendResult.ChangedMeanwhile
                 backup(target)
                 val old = sibling(target, "old")
@@ -75,15 +70,13 @@ class JournalAppender(
                 move(candidate, target)
                 engine.invalidate()
                 val err = engine.check(mainFile)
-                val read = if (err == null) readBack(target, draft, line, through = mainFile) else null
-                if (err != null || read !is ReadBack.Ok) {
+                if (err != null) {
                     move(old, target)
                     engine.invalidate()
-                    return if (err != null) AppendResult.Rejected(err)
-                    else AppendResult.Misread(entry, (read as? ReadBack.Wrong)?.txn)
+                    return AppendResult.Rejected(err)
                 }
                 old.delete()
-                return AppendResult.Saved(entry, target, line, read.txn)
+                return AppendResult.Saved(entry, target, line)
             }
         } finally {
             candidate.delete()
@@ -131,7 +124,7 @@ class JournalAppender(
                 }
                 old.delete()
             }
-            return AppendResult.Saved(block, target, line, null)
+            return AppendResult.Saved(block, target, line)
         } finally {
             candidate.delete()
         }
@@ -139,21 +132,7 @@ class JournalAppender(
 
     private val badName = Regex("""\s{2,}|\t|[;\n\r]""")
 
-    private sealed interface ReadBack {
-        data class Ok(val txn: Transaction) : ReadBack
-        data class Wrong(val txn: Transaction?) : ReadBack
-    }
-
-    private suspend fun readBack(file: File, draft: EntryDraft, line: Int, through: File = file): ReadBack {
-        val txns = engine.printFile(through, listOf("date:${draft.date}"))
-        val path = file.canonicalPath
-        val mine = txns.firstOrNull { t ->
-            t.start != null && t.start.line == line && runCatching { File(t.start.file).canonicalPath }.getOrNull() == path
-        } ?: return ReadBack.Wrong(null)
-        return if (JournalWriter.sameAmounts(draft, mine)) ReadBack.Ok(mine) else ReadBack.Wrong(mine)
-    }
-
-    /** hledger names the candidate file in its message; show the real file name instead. */
+    /** rledger names the candidate file in its message; show the real file name instead. */
     private fun rename(e: LedgerError.JournalInvalid, candidate: File, target: File): LedgerError.JournalInvalid =
         LedgerError.JournalInvalid(
             e.message.orEmpty().replace(candidate.absolutePath, target.absolutePath).replace(candidate.name, target.name),
@@ -161,7 +140,7 @@ class JournalAppender(
             e.line,
         )
 
-    /** .main.hledger-app-new.journal: hidden, and with the same extension so hledger reads it as the same format. */
+    /** .main.hledger-app-new.beancount: hidden, and with the same extension so rledger reads it as the same format. */
     private fun sibling(f: File, tag: String): File {
         val ext = f.extension
         val stem = if (ext.isEmpty()) f.name else f.name.removeSuffix(".$ext")

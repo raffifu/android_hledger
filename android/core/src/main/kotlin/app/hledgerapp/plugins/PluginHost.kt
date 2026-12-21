@@ -251,8 +251,7 @@ class PluginHost(
         )
 
         fun describe(r: AppendResult): String = when (r) {
-            is AppendResult.Rejected -> r.error.message ?: "hledger refused the entry"
-            is AppendResult.Misread -> "hledger read the amount differently:\n" + r.wanted.trimEnd()
+            is AppendResult.Rejected -> r.error.message ?: "rledger refused the entry"
             is AppendResult.JournalBroken -> "The journal has an error from another edit, so adding is paused:\n" + (r.error.message ?: "")
             is AppendResult.Incomplete -> "The entry is incomplete: " + r.problems.joinToString { it.name }
             is AppendResult.NotWritable -> r.message
