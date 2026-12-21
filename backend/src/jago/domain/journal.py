@@ -32,7 +32,7 @@ def _account_slug(text: str | None) -> str:
 
 
 def _beancount_account(account: str) -> str:
-    # The Worker keeps hledger-style lowercase names; beancount wants each part capitalised.
+    # The Worker keeps lowercase names; beancount wants each part capitalised.
     return ":".join(part[:1].upper() + part[1:] for part in account.split(":"))
 
 

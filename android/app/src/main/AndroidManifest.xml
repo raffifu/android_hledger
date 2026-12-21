@@ -4,7 +4,7 @@
 
     <!-- git sync with your remote -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Only for the "folder on this phone" mode: hledger runs as a separate program and reads the
+    <!-- Only for the "folder on this phone" mode: rledger runs as a separate program and reads the
          synced folder, and its include lines, directly. The git mode needs no storage permission. -->
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"

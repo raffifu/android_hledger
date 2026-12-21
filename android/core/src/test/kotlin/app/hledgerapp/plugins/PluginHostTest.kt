@@ -51,7 +51,7 @@ class PluginHostTest {
         val j = RealRledger.tempJournal()
         val files = Files.createTempDirectory("app").toFile()
         val platform = object : Platform {
-            override val hledgerBinary = RealRledger.binary!!
+            override val rledgerBinary = RealRledger.binary!!
             override val filesDir: File = files
             override val zone: ZoneId = ZoneId.of("Asia/Jakarta")
             override fun hasAllFilesAccess() = true

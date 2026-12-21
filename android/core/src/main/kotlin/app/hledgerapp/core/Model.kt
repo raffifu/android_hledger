@@ -14,7 +14,7 @@ enum class Status(val mark: String) {
     }
 }
 
-/** hledger's account types: Asset, Liability, Equity, Revenue, Expense, plus Cash and Conversion subtypes. */
+/** rledger's account types: Asset, Liability, Equity, Revenue, Expense, plus Cash and Conversion subtypes. */
 enum class AccountType(val code: String) {
     Asset("A"), Liability("L"), Equity("E"), Revenue("R"), Expense("X"), Cash("C"), Conversion("V");
 
@@ -57,11 +57,11 @@ data class Transaction(
     val start: SourcePos?,
     val end: SourcePos?,
 ) {
-    /** hledger splits a description at the first | into payee and note. */
+    /** rledger splits a description at the first | into payee and note. */
     val payee: String get() = description.substringBefore('|').trim()
     val note: String get() = if (description.contains('|')) description.substringAfter('|').trim() else ""
 
-    /** Tags as written on the transaction itself, without the ones hledger copies from account declarations. */
+    /** Tags as written on the transaction itself, without the ones rledger copies from account declarations. */
     val ownTags: List<Pair<String, String>> get() = tags
 }
 
@@ -69,18 +69,18 @@ data class AccountInfo(val name: String, val type: AccountType?) {
     val leaf: String get() = name.substringAfterLast(':')
 }
 
-/** A row of a balance report: one account and its balance, both exactly as hledger computed them. */
+/** A row of a balance report: one account and its balance, both exactly as rledger computed them. */
 data class BalanceRow(val account: String, val balance: MixedAmount)
 
 data class Subreport(
     val title: String,
-    /** hledger's flag: true when this section adds to the report total (Assets, Revenues). */
+    /** rledger's flag: true when this section adds to the report total (Assets, Revenues). */
     val increasesTotal: Boolean,
     val rows: List<BalanceRow>,
     val total: MixedAmount,
 )
 
-/** hledger's compound reports: balancesheet, balancesheetequity, incomestatement. */
+/** rledger's compound reports: balancesheet, balancesheetequity, incomestatement. */
 data class CompoundReport(
     val title: String,
     val start: LocalDate?,
@@ -89,7 +89,7 @@ data class CompoundReport(
     val total: MixedAmount,
 )
 
-/** One row of `hledger aregister`: a transaction touching the account, the change to it, and the running balance. */
+/** One row of an account register: a transaction touching the account, the change to it, and the running balance. */
 data class RegisterRow(
     val transaction: Transaction,
     val otherAccounts: List<String>,
@@ -108,7 +108,7 @@ sealed interface Period {
     data object ThisMonth : Period
     data object ThisYear : Period
     data object AllTime : Period
-    /** start inclusive, end exclusive, as hledger's date:START..END */
+    /** start inclusive, end exclusive, as a date range */
     data class Custom(val start: LocalDate, val end: LocalDate) : Period
 
     /** The period as a BQL condition on a posting's or entry's date. today() is rledger's, in the runner's time zone. */

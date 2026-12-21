@@ -1,4 +1,4 @@
--- The hledger app's Jago plugin: phones sign in with their own token instead of Firebase,
+-- The Ledger app's Jago plugin: phones sign in with their own token instead of Firebase,
 -- get a content-free UnifiedPush wake-up (ntfy) instead of FCM, and the journal on the
 -- owner's phone becomes the record of money. D1 keeps each transaction only until the
 -- phone says it's written.

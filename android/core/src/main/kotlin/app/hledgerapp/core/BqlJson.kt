@@ -68,7 +68,7 @@ object BqlJson {
         else -> Status.Unmarked
     }
 
-    /** hledger's description shape, "payee | narration", so payee and note read as before. */
+    /** rledger's description shape, "payee | narration", so payee and note read as before. */
     private fun description(payee: String?, narration: String): String = when {
         payee.isNullOrEmpty() -> narration
         narration.isEmpty() -> payee
@@ -102,7 +102,7 @@ object BqlJson {
                 tags = tags + meta,
                 postings = ps.map { Posting(it.str("account") ?: throw FormatException("posting without an account"), listOf(amount(it.req("position")))) },
                 start = file?.let { f -> e.int("lineno")?.let { SourcePos(f, it) } },
-                // The line after the last posting, like hledger's end position.
+                // The line after the last posting, like rledger's end position.
                 end = file?.let { f -> ps.mapNotNull { it.int("lineno") }.maxOrNull()?.let { SourcePos(f, it + 1) } },
             )
         }

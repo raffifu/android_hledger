@@ -17,9 +17,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
-/** What went wrong, in terms the screens can act on. hledger's own message is kept word for word. */
+/** What went wrong, in terms the screens can act on. rledger's own message is kept word for word. */
 sealed class LedgerError(message: String) : Exception(message) {
-    /** The search box text: hledger couldn't read it, or the guard refused it. */
+    /** The search box text: rledger couldn't read it, or the guard refused it. */
     class QueryInvalid(message: String, val reason: QueryGuard.Reason? = null) : LedgerError(message)
 
     /** The journal itself doesn't read cleanly (parse error, unbalanced entry, undeclared account, failed balance assertion). */
@@ -27,7 +27,7 @@ sealed class LedgerError(message: String) : Exception(message) {
 
     class Timeout(message: String) : LedgerError(message)
 
-    /** hledger couldn't be started at all, for example a missing or blocked binary. */
+    /** rledger couldn't be started at all, for example a missing or blocked binary. */
     class EngineUnavailable(message: String, cause: Throwable? = null) : LedgerError(message) {
         init { if (cause != null) initCause(cause) }
     }
@@ -58,11 +58,11 @@ interface LedgerEngine {
     fun invalidate()
 }
 
-object HledgerErrors {
+object LedgerErrors {
     /** The engine's message without an "Error:" prefix and without trailing blank lines. */
     fun clean(stderr: String): String =
         stderr.trim()
-            .removePrefix("hledger: Error:").removePrefix("hledger:").removePrefix("error:").removePrefix("Error:")
+            .removePrefix("rledger: Error:").removePrefix("rledger:").removePrefix("error:").removePrefix("Error:")
             .trim()
 }
 
@@ -85,7 +85,7 @@ object RledgerJson {
 }
 
 /**
- * Runs hledger on this phone. Every answer is hledger's: this class only builds argument lists and
+ * Runs rledger on this phone. Every answer is rledger's: this class only builds argument lists and
  * reshapes JSON. Results are cached until any journal file changes.
  */
 class LocalLedgerEngine(
@@ -120,8 +120,8 @@ class LocalLedgerEngine(
     }
 
     /**
-     * Runs hledger off the main thread. With [interruptible], cancelling the caller (a screen starting a newer
-     * load) stops the hledger process too, so it doesn't keep one of the [gate]'s permits busy. Checks and
+     * Runs rledger off the main thread. With [interruptible], cancelling the caller (a screen starting a newer
+     * load) stops the rledger process too, so it doesn't keep one of the [gate]'s permits busy. Checks and
      * saves are never interrupted.
      */
     private suspend fun exec(args: List<String>, interruptible: Boolean = false): ProcessResult = gate.withPermit {
@@ -152,7 +152,7 @@ class LocalLedgerEngine(
         if (r.exitCode != 0) {
             val h = health()
             h.error?.let { throw it }
-            val msg = HledgerErrors.clean(r.stderr).ifEmpty { "rledger exited with code ${r.exitCode}" }
+            val msg = LedgerErrors.clean(r.stderr).ifEmpty { "rledger exited with code ${r.exitCode}" }
             throw if (queryCommand) LedgerError.QueryInvalid(msg) else LedgerError.Failed(msg)
         }
         cacheLock.withLock { if (cacheKey == key) cache[args] = r.stdout }
@@ -197,7 +197,7 @@ class LocalLedgerEngine(
         // Exit 2 (file not found) prints plain text, not JSON.
         val parsed = runCatching { RledgerJson.checkError(r.stdout) }.getOrNull()
         return parsed ?: LedgerError.JournalInvalid(
-            HledgerErrors.clean(r.stderr.ifBlank { r.stdout }).ifEmpty { "rledger check failed with code ${r.exitCode}" },
+            LedgerErrors.clean(r.stderr.ifBlank { r.stdout }).ifEmpty { "rledger check failed with code ${r.exitCode}" },
             journal.absolutePath, null,
         )
     }
@@ -260,7 +260,7 @@ class LocalLedgerEngine(
     override suspend fun transactions(query: String): List<Transaction> = transactionsWhere(condition(query)).asReversed()
 
     override suspend fun register(account: String, query: String): List<RegisterRow> {
-        // The account and its subaccounts, as hledger's aregister.
+        // The account and its subaccounts, like an account register.
         val re = "^" + QueryBuilder.escapeRegex(account) + "(:|$)"
         val cond = condition(query)
         val txns = transactionsWhere(listOfNotNull(cond?.let { "($it)" }, "has_account('$re')").joinToString(" AND "))

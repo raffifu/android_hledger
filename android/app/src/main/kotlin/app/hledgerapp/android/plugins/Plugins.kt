@@ -146,7 +146,7 @@ object PluginWork {
         WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, req)
     }
 
-    /** A notification button: saving runs hledger twice and pushes to git, longer than a receiver may take. */
+    /** A notification button: saving runs rledger twice and pushes to git, longer than a receiver may take. */
     fun pick(context: Context, key: String, choice: Choice?, action: String) {
         val req = OneTimeWorkRequestBuilder<PickWorker>()
             .setInputData(workDataOf(
@@ -193,7 +193,7 @@ class PickWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 app.plugins.pick(key, choice)
             }
         }
-        // A failed save stays in the inbox with hledger's message, and its notification says so.
+        // A failed save stays in the inbox with rledger's message, and its notification says so.
         return Result.success()
     }
 

@@ -20,7 +20,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 class AndroidPlatform(private val context: Context) : Platform {
     /** Unpacked by Android at install time because the manifest sets extractNativeLibs. */
-    override val hledgerBinary: File get() = File(context.applicationInfo.nativeLibraryDir, "librledger.so")
+    override val rledgerBinary: File get() = File(context.applicationInfo.nativeLibraryDir, "librledger.so")
     override val filesDir: File get() = context.filesDir
     override val zone: ZoneId get() = ZoneId.systemDefault()
     override fun hasAllFilesAccess(): Boolean = Environment.isExternalStorageManager()
@@ -71,7 +71,7 @@ class AndroidSettingsStore(context: Context) : SettingsStore {
 
 object TreePaths {
     /**
-     * The folder picker returns a document tree URI; hledger needs a real path. Internal storage
+     * The folder picker returns a document tree URI; rledger needs a real path. Internal storage
      * ("primary:Ledger") and SD cards ("1234-ABCD:Ledger") map to paths; anything else (cloud providers) doesn't.
      */
     fun toPath(uri: Uri): String? {

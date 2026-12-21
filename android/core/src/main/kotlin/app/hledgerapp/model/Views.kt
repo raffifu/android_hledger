@@ -8,7 +8,7 @@ import app.hledgerapp.core.Recap
 import app.hledgerapp.core.Subreport
 import app.hledgerapp.core.Transaction
 
-/** One line of the accounts tree. Amounts are hledger's; the tree is only built from account names. */
+/** One line of the accounts tree. Amounts are rledger's; the tree is only built from account names. */
 data class TreeRow(
     val key: String,
     val label: String,
@@ -80,7 +80,7 @@ object AccountTree {
 
 enum class TxnKind { Spending, Income, Transfer }
 
-/** How the list shows a transaction: which posting leads, which is the other side, and its amount as hledger gave it. */
+/** How the list shows a transaction: which posting leads, which is the other side, and its amount as rledger gave it. */
 data class TxnSummary(val kind: TxnKind, val lead: Posting?, val other: Posting?, val amount: MixedAmount)
 
 object TxnView {

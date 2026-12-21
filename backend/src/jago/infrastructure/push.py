@@ -1,6 +1,6 @@
 """UnifiedPush wake-ups, through ntfy (https://ntfy.sh) or any UnifiedPush server.
 
-The phone's push distributor (the ntfy app, from F-Droid) gives the hledger app an endpoint
+The phone's push distributor (the ntfy app, from F-Droid) gives the Ledger app an endpoint
 URL, and the app sends it here. On news, the Worker POSTs the word ``sync`` to that URL; the
 phone then fetches what changed over HTTPS with its own token. No amount, payee or category
 ever passes through the push server, so the message needs no encryption, and no Google

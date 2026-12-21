@@ -21,7 +21,7 @@ class BqlJsonTest {
         val kopi = txns.first { it.payee == "Kopi Kenangan" }
         assertEquals("", kopi.note)
         assertEquals(Status.Pending, kopi.status)
-        // No payee: the narration is the whole description, as hledger read it.
+        // No payee: the narration is the whole description, as rledger read it.
         assertEquals("Salary", txns.first { it.description == "Salary" }.payee)
     }
 

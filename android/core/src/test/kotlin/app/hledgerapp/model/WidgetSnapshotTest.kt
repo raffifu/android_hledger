@@ -19,7 +19,7 @@ class WidgetSnapshotTest {
     private val recent get() = Recorded.transactions
     private val known get() = Recorded.accounts
 
-    @Test fun showsHledgersExpensesForTheMonth() {
+    @Test fun showsRledgersExpensesForTheMonth() {
         val s = WidgetSnapshot.build(recap(), recent, known, waiting = 2, journalError = false, now = now)
         assertTrue(s.configured)
         // rledger: Rp450.000 of expenses in December (groceries 412.000 + eating out 38.000)

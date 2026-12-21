@@ -23,7 +23,7 @@ class PluginApiTest {
         val store = InboxStore(f)
         assertEquals(emptyList<InboxItem>(), store.all())
         store.upsert(InboxItem(p))
-        store.upsert(InboxItem(p, ItemState.Failed, "hledger said no"))
+        store.upsert(InboxItem(p, ItemState.Failed, "rledger said no"))
         assertEquals(1, store.all().size)
         assertEquals(ItemState.Failed, InboxStore(f).get(p.key)!!.state)
         store.remove(p.key)

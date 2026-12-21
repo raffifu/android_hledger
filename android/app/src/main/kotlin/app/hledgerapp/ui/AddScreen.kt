@@ -217,7 +217,7 @@ private fun EditView(app: LedgerApp, model: AddModel, checking: Boolean, focusAm
         Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             error?.let { e -> ErrorBox(e, s) }
             PrimaryButton(
-                if (checking) s.hledgerChecking else s.save, onClick = { model.save() },
+                if (checking) s.ledgerChecking else s.save, onClick = { model.save() },
                 enabled = journalError == null, busy = checking, modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -283,7 +283,7 @@ private fun SplitLines(f: AddForm, model: AddModel, s: Strings) {
                     if (i == 0) model.edit { it.copy(amount = v.filter { ch -> ch.isDigit() }) }
                     else model.edit { it.copy(lines = it.lines.mapIndexed { j, l -> if (j == i) l.copy(amount = v) else l }) }
                 },
-                placeholder = { Text(if (i == f.lines.lastIndex) s.hledgerFills else "0") }, singleLine = true,
+                placeholder = { Text(if (i == f.lines.lastIndex) s.ledgerFills else "0") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
             )
@@ -297,7 +297,7 @@ private fun SplitLines(f: AddForm, model: AddModel, s: Strings) {
 private fun ErrorBox(e: AddError, s: Strings) {
     when (e) {
         is AddError.Form -> Notice(s.notSavedTitle, e.problems.joinToString(" ") { s.problem(it) }, tone = Tone.Error)
-        is AddError.Hledger -> Notice(s.rejectedTitle, s.rejectedHelp, mono = e.message, tone = Tone.Error)
+        is AddError.Ledger -> Notice(s.rejectedTitle, s.rejectedHelp, mono = e.message, tone = Tone.Error)
         is AddError.JournalBroken -> Notice(s.pausedTitle, s.pausedHelp, mono = e.message, tone = Tone.Error)
         is AddError.Other -> Notice(s.notSavedTitle, if (e.message == "changed") s.changedMeanwhile else e.message, tone = Tone.Error)
     }

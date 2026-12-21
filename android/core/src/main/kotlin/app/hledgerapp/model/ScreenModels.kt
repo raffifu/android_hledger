@@ -11,6 +11,7 @@ import app.hledgerapp.core.Status
 import app.hledgerapp.core.Transaction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,8 +55,10 @@ class AccountsModel(private val app: LedgerApp, private val scope: CoroutineScop
         job = scope.launch {
             val last = recap.value.let { it as? Load.Ready ?: (it as? Load.Failed)?.last }
             if (last == null) _recap.value = Load.Loading
-            _recap.value = runCatching { app.engine().recap(period.value) }
-                .fold({ Load.Ready(it) }, { Load.Failed(it, last) })
+            // A cancelled load must not write: runCatching turns the cancellation into a Failed that could land after the newer load's result.
+            val r = runCatching { app.engine().recap(period.value) }
+            ensureActive()
+            _recap.value = r.fold({ Load.Ready(it) }, { Load.Failed(it, last) })
         }
     }
 }
@@ -63,12 +66,12 @@ class AccountsModel(private val app: LedgerApp, private val scope: CoroutineScop
 class TransactionsModel(private val app: LedgerApp, private val scope: CoroutineScope, initial: String = "") {
     /** What's in the search box. */
     val draft = MutableStateFlow(initial)
-    /** The last query hledger accepted; the list shows its results. */
+    /** The last query rledger accepted; the list shows its results. */
     private val _query = MutableStateFlow(initial)
     val query: StateFlow<String> = _query.asStateFlow()
     private val _results = MutableStateFlow<Load<List<Transaction>>>(Load.Idle)
     val results: StateFlow<Load<List<Transaction>>> = _results.asStateFlow()
-    /** hledger's message for the last query it couldn't read. */
+    /** rledger's message for the last query it couldn't read. */
     private val _queryError = MutableStateFlow<String?>(null)
     val queryError: StateFlow<String?> = _queryError.asStateFlow()
     private var job: Job? = null
@@ -142,8 +145,10 @@ class RegisterModel(private val app: LedgerApp, private val scope: CoroutineScop
         job = scope.launch {
             val last = rows.value as? Load.Ready
             if (last == null) _rows.value = Load.Loading
-            _rows.value = runCatching { app.engine().register(account, search.value.trim()) }
-                .fold({ Load.Ready(it) }, { Load.Failed(it, last) })
+            // A cancelled load must not write: runCatching turns the cancellation into a Failed that could land after the newer load's result.
+            val r = runCatching { app.engine().register(account, search.value.trim()) }
+            ensureActive()
+            _rows.value = r.fold({ Load.Ready(it) }, { Load.Failed(it, last) })
         }
     }
 }
@@ -157,7 +162,7 @@ sealed interface AddPhase {
 /** Why the form didn't save, sorted for the message under the Save button. */
 sealed interface AddError {
     data class Form(val problems: List<app.hledgerapp.core.DraftProblem>) : AddError
-    data class Hledger(val message: String) : AddError
+    data class Ledger(val message: String) : AddError
     data class JournalBroken(val message: String) : AddError
     data class Other(val message: String) : AddError
 }
@@ -198,7 +203,7 @@ class AddModel(private val app: LedgerApp, private val scope: CoroutineScope, st
                 is AddOutcome.NotSaved -> {
                     _phase.value = AddPhase.Editing
                     _error.value = when (val r = out.result) {
-                        is AppendResult.Rejected -> AddError.Hledger(r.error.message ?: "")
+                        is AppendResult.Rejected -> AddError.Ledger(r.error.message ?: "")
                         is AppendResult.JournalBroken -> AddError.JournalBroken(r.error.message ?: "")
                         is AppendResult.Incomplete -> AddError.Form(r.problems)
                         is AppendResult.NotWritable -> AddError.Other(r.message)

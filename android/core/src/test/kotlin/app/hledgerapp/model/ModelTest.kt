@@ -14,7 +14,7 @@ class ModelTest {
     private val known = Recorded.accounts
     private val txns = Recorded.transactions
 
-    @Test fun treeShowsSectionsWithHledgersTotals() {
+    @Test fun treeShowsSectionsWithRledgersTotals() {
         val heads = AccountTree.sections(recap)
         assertEquals(listOf("Assets", "Liabilities", "Equity", "Revenues", "Expenses"), heads.map { it.label })
         // the single "Assets" account is folded into the head

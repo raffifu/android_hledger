@@ -1,7 +1,7 @@
 # Jago spending tracker
 
 Bank Jago sends a mail for every transaction. This Worker reads those mails, works
-out what each one is, and queues it for the **Jago plugin in this hledger Android
+out what each one is, and queues it for the **Jago plugin in this Ledger Android
 app** (`android/plugins/jago`),
 which asks for a category in a notification and writes the entry into your beancount
 journal, through rustledger's check. The journal on your phone is the record of
@@ -14,7 +14,7 @@ Gmail (Jago label) ──watch──▶ Pub/Sub ──push──▶ Cloudflare W
                                                  ▼
                               ntfy (UnifiedPush) "sync" wake-up, no details
                                                  ▼
-                     hledger app, Jago plugin ──HTTPS──▶ fetch the queue, write the journal
+                     Ledger app, Jago plugin ──HTTPS──▶ fetch the queue, write the journal
 ```
 
 Nothing here needs Google Play services or Firebase: phones pair with a one-time
@@ -148,11 +148,11 @@ curl -X DELETE -H "X-Admin-Token: <ADMIN_TOKEN>" https://<your worker>/admin/gma
 curl -X POST -H "X-Admin-Token: <ADMIN_TOKEN>" https://<your worker>/admin/sync
 ```
 
-### 4. Your phone: the hledger app's Jago plugin
+### 4. Your phone: the Ledger app's Jago plugin
 
 1. Install **ntfy** from F-Droid and leave battery optimisation off for it. It is
-   the UnifiedPush distributor that wakes the hledger app. You need no ntfy account.
-2. In the hledger app: Settings > Plugins > **Jago**, turn it on, enter the Worker's
+   the UnifiedPush distributor that wakes the Ledger app. You need no ntfy account.
+2. In the Ledger app: Settings > Plugins > **Jago**, turn it on, enter the Worker's
    address.
 3. On a computer, open `https://<your worker>/setup/pair?token=<ADMIN_TOKEN>`. It
    shows a code that works once within 15 minutes. Enter it in the plugin. The phone
@@ -181,7 +181,7 @@ SELECT date, payee, account, position WHERE entry_meta('method') = 'qris'
 
 `/export/journal` renders the same entries as a stand-alone beancount file (with an
 `open` line for each account it uses) for debugging; the plugin doesn't use it.
-The Worker keeps lowercase hledger-style account names (`expenses:food`); the export
+The Worker keeps lowercase account names (`expenses:food`); the export
 capitalises them (`Expenses:Food`).
 
 ## API for the plugin

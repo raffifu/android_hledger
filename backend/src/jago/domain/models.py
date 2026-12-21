@@ -47,7 +47,7 @@ class Role(str, Enum):
 
 
 DEFAULT_CATEGORIES: list[tuple[str, str, str]] = [
-    # (name, hledger account, icon)
+    # (name, ledger account, icon)
     ("Food", "expenses:food", "restaurant"),
     ("Transportation", "expenses:transportation", "directions_car"),
     ("Charity", "expenses:charity", "volunteer_activism"),
@@ -100,9 +100,9 @@ class Transaction:
     categorized_by: str | None = None
     categorized_at: datetime | None = None
     note: str | None = None
-    fixed_account: str | None = None  # hledger account for moves that never take a category
+    fixed_account: str | None = None  # ledger account for moves that never take a category
     version: int = 1
-    # Set once the owner's phone has written the entry into the hledger journal.
+    # Set once the owner's phone has written the entry into the beancount journal.
     written_at: datetime | None = None
     updated_at: datetime | None = None
 
