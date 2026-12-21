@@ -251,16 +251,15 @@ class LedgerApp(
         }
     }
 
-    /** The commodity most entries use, with the journal's style, for the add form's amount. */
+    /**
+     * The main currency, from `option "operating_currency"` in the main file (IDR when there is none), and how
+     * numbers are typed in the app's language, for the add form's amount.
+     */
+    // shortcut: only the main file is read for the option, not its includes; fine while the wizard writes it there.
     fun defaultCommodity(): Pair<String, AmountStyle> {
-        val counts = HashMap<String, Int>()
-        val styles = HashMap<String, AmountStyle>()
-        for (t in recent.value.take(300)) for (p in t.postings) for (a in p.amounts) {
-            counts[a.commodity] = (counts[a.commodity] ?: 0) + 1
-            styles.putIfAbsent(a.commodity, a.style)
-        }
-        val c = counts.maxByOrNull { it.value }?.key ?: return "Rp" to AmountStyle.RUPIAH
-        return c to (styles[c] ?: AmountStyle.RUPIAH)
+        val text = mainJournal()?.let { runCatching { it.readText() }.getOrNull() }.orEmpty()
+        val code = Regex("""^option\s+"operating_currency"\s+"([^"]+)"""", RegexOption.MULTILINE).find(text)?.groupValues?.get(1)
+        return (code ?: "IDR") to AmountStyle.of(java.util.Locale.getDefault())
     }
 
     fun typeOf(account: String): AccountType? = Accounts.typeOf(account, accounts.value)
@@ -278,7 +277,7 @@ class LedgerApp(
         var result = writeLock.withLock { appender.append(draft, target) }
         if (result is AppendResult.ChangedMeanwhile) result = writeLock.withLock { appender.append(draft, target) }
         if (result !is AppendResult.Saved) return@withContext AddOutcome.NotSaved(result)
-        val (pushed, pushProblem) = commitAndPush(g, target, "Add ${draft.date} ${draft.description.ifBlank { "entry" }}".trim())
+        val (pushed, pushProblem) = commitAndPush(g, target, "Add ${draft.date} ${draft.payee.ifBlank { draft.narration.ifBlank { "entry" } }}".trim())
         _saved.tryEmit(draft.date)
         scope.launch { refresh(pull = false) }
         AddOutcome.Saved(result.text, target.name, pushed, pushProblem)

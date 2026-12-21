@@ -64,7 +64,7 @@ data class AddForm(
             TxnKind.Income -> listOf(DraftPosting(account, amt), DraftPosting(category, null))
             else -> listOf(DraftPosting(category, amt), DraftPosting(account, null))
         }
-        return EntryDraft(date(today), status, "", description.trim(), note.trim(), postings)
+        return EntryDraft(date(today), status, description.trim(), note.trim(), postings = postings)
     }
 
     fun problems(today: LocalDate, commodity: String, style: AmountStyle): List<DraftProblem> {
