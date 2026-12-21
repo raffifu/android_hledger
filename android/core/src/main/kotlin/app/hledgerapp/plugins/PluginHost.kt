@@ -41,7 +41,7 @@ sealed interface PickOutcome {
 
 /**
  * Runs the plugins and owns the inbox. Only this class turns a proposal into journal text, and it does so through
- * [LedgerApp.add], so every plugin entry gets the strict check, the read-back, the backup and the git push.
+ * [LedgerApp.add], so every plugin entry gets the strict check, the backup and the git push.
  *
  * The journal is the record: a proposal whose id already sits in the journal as `<plugin>: "<id>"` metadata is written, whatever
  * the inbox or the plugin's server says.

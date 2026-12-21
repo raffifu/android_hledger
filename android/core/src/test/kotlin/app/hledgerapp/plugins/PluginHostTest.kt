@@ -30,7 +30,7 @@ import java.io.File
 import java.nio.file.Files
 import java.time.ZoneId
 
-/** Plugin proposals through the real save path: strict check, read-back, tags, doubles, and never written twice. */
+/** Plugin proposals through the real save path: strict check, tags, doubles, and never written twice. */
 class PluginHostTest {
     @Before fun need() = RealRledger.assume()
 
