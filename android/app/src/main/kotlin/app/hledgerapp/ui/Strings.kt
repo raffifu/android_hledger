@@ -2,6 +2,7 @@ package app.hledgerapp.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import app.hledgerapp.core.DraftProblem
+import app.hledgerapp.model.SetupProblem
 import java.util.Locale
 
 /**
@@ -168,7 +169,48 @@ open class Strings {
         DraftProblem.TooManyBlanks -> "Leave only one amount empty."
         DraftProblem.BadAccountName -> "Account names can't have two spaces in a row, a tab or a semicolon."
     }
-    open val changedMeanwhile = "The journal changed while saving, because another device synced. Save again."
+    // setup wizard (new journal)
+    open val wizardTitle = "Set up journal"
+    open fun wizardStep(n: Int, of: Int) = "$n of $of"
+    open val wizardSkip = "Skip"
+    open val wizardCurrencyTitle = "Main currency"
+    open val wizardCurrencyHelp = "New entries use it by default. Entries in other currencies still work; the app never converts them."
+    open val wizardOtherCode = "Other ISO code"
+    open fun wizardWrittenAs(code: String) = "Written as option \"operating_currency\" \"$code\""
+    open val wizardNextAccounts = "Next: accounts"
+    open val wizardAccountsTitle = "Accounts"
+    open val wizardAccountsHelp = "Tap a name to rename it. You can add more later."
+    open val wizardAddAccount = "Add account"
+    open val wizardRenameAccount = "Account name"
+    open val wizardAlways = "Always"
+    open val wizardNextBalances = "Next: balances"
+    open val wizardBalancesTitle = "Opening balances"
+    open val wizardBalancesHelp = "What each account holds today. Leave empty to start at zero."
+    open fun wizardAsOf(date: String) = "As of today, $date"
+    open val wizardBalanceEmpty = "Empty: starts at zero"
+    open val wizardBalanceNote = "One entry balances these against Equity:Opening-Balances."
+    open val wizardNoBalanceAccounts = "No asset accounts are ticked, so there is nothing to fill in here."
+    open val wizardNextReview = "Next: review"
+    open val wizardReviewTitle = "Review"
+    open fun wizardReviewHelp(file: String) = "This exact text becomes $file."
+    open fun wizardGitNote(repo: String) = "Git: $repo. Adds .gitattributes with *.beancount merge=union, commits \"Start journal\" and pushes."
+    open val wizardCreate = "Create journal"
+    open val wizardNotEmptyTitle = "The journal already has content"
+    open val wizardNotEmptyBody = "Nothing was written. Open the app to use it as it is."
+    open val wizardOpenApp = "Open the app"
+    open val wizardRejectedTitle = "rledger refused the starter journal"
+    open val wizardRejectedBody = "Nothing was written. Go back and change the answers."
+    open val wizardFailedTitle = "Couldn't create the journal"
+    open val wizardIncompleteTitle = "Fix these first"
+    open fun wizardPushFailed(error: String) = "Journal created, but not pushed yet: $error. It will go out on the next sync."
+    open fun wizardProblem(p: SetupProblem): String = when (p) {
+        SetupProblem.BadCurrency -> "Use a three-letter currency code, like IDR."
+        SetupProblem.NoAccounts -> "Keep at least one account."
+        is SetupProblem.BadAccount -> "${p.name} isn't a valid name. Start with Assets, Liabilities, Income or Expenses, then : and a name that starts with a capital letter or digit."
+        is SetupProblem.DuplicateAccount -> "${p.name} is listed twice."
+        is SetupProblem.BadBalance -> "Can't read the amount for ${p.account}."
+    }
+    open val changedMeanwhile ="The journal changed while saving, because another device synced. Save again."
 
     // settings
     open val upToDate = "Up to date"
@@ -674,6 +716,46 @@ object IndonesianStrings : Strings() {
     override fun pluginLastChecked(time: String) = "Terakhir diperiksa $time"
     override val chooseAccount = "Pilih akun"
     override fun useTyped(name: String) = "Pakai $name"
+    override val wizardTitle = "Siapkan jurnal"
+    override fun wizardStep(n: Int, of: Int) = "$n dari $of"
+    override val wizardSkip = "Lewati"
+    override val wizardCurrencyTitle = "Mata uang utama"
+    override val wizardCurrencyHelp = "Entri baru memakainya secara bawaan. Entri dalam mata uang lain tetap bisa; aplikasi tidak pernah mengonversinya."
+    override val wizardOtherCode = "Kode ISO lain"
+    override fun wizardWrittenAs(code: String) = "Ditulis sebagai option \"operating_currency\" \"$code\""
+    override val wizardNextAccounts = "Lanjut: akun"
+    override val wizardAccountsTitle = "Akun"
+    override val wizardAccountsHelp = "Ketuk nama untuk mengubahnya. Akun lain bisa ditambah nanti."
+    override val wizardAddAccount = "Tambah akun"
+    override val wizardRenameAccount = "Nama akun"
+    override val wizardAlways = "Selalu"
+    override val wizardNextBalances = "Lanjut: saldo"
+    override val wizardBalancesTitle = "Saldo awal"
+    override val wizardBalancesHelp = "Isi tiap akun saat ini. Kosongkan untuk mulai dari nol."
+    override fun wizardAsOf(date: String) = "Per hari ini, $date"
+    override val wizardBalanceEmpty = "Kosong: mulai dari nol"
+    override val wizardBalanceNote = "Satu entri menyeimbangkan saldo ini dengan Equity:Opening-Balances."
+    override val wizardNoBalanceAccounts = "Tidak ada akun aset yang dicentang, jadi tidak ada yang perlu diisi di sini."
+    override val wizardNextReview = "Lanjut: tinjau"
+    override val wizardReviewTitle = "Tinjau"
+    override fun wizardReviewHelp(file: String) = "Teks persis ini menjadi $file."
+    override fun wizardGitNote(repo: String) = "Git: $repo. Menambah .gitattributes dengan *.beancount merge=union, commit \"Start journal\", lalu push."
+    override val wizardCreate = "Buat jurnal"
+    override val wizardNotEmptyTitle = "Jurnal sudah berisi"
+    override val wizardNotEmptyBody = "Tidak ada yang ditulis. Buka aplikasi untuk memakainya apa adanya."
+    override val wizardOpenApp = "Buka aplikasi"
+    override val wizardRejectedTitle = "rledger menolak jurnal awal"
+    override val wizardRejectedBody = "Tidak ada yang ditulis. Kembali dan ubah jawabannya."
+    override val wizardFailedTitle = "Tidak bisa membuat jurnal"
+    override val wizardIncompleteTitle = "Perbaiki dulu"
+    override fun wizardPushFailed(error: String) = "Jurnal dibuat, tetapi belum di-push: $error. Akan terkirim pada sinkron berikutnya."
+    override fun wizardProblem(p: SetupProblem): String = when (p) {
+        SetupProblem.BadCurrency -> "Pakai kode mata uang tiga huruf, misalnya IDR."
+        SetupProblem.NoAccounts -> "Sisakan setidaknya satu akun."
+        is SetupProblem.BadAccount -> "${p.name} bukan nama yang valid. Mulai dengan Assets, Liabilities, Income atau Expenses, lalu : dan nama yang diawali huruf kapital atau angka."
+        is SetupProblem.DuplicateAccount -> "${p.name} tercantum dua kali."
+        is SetupProblem.BadBalance -> "Jumlah untuk ${p.account} tidak terbaca."
+    }
 }
 
 val LocalStrings = staticCompositionLocalOf<Strings> { Strings() }
