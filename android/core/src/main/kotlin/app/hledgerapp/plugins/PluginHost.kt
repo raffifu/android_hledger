@@ -213,7 +213,7 @@ class PluginHost(
     fun form(key: String): AddForm? = store.get(key)?.proposal?.let { form(it, it.target) }
 
     private suspend fun writtenEntries(tag: String): List<JournalEntry> =
-        runCatching { app.engine().transactions("tag:^$tag$").map { entry(it) } }.getOrDefault(emptyList())
+        runCatching { app.engine().transactions("tag:$tag").map { entry(it) } }.getOrDefault(emptyList())
 
     /** Which of the proposal's buttons the written entry booked to, so the plugin's server can learn from it. */
     private fun choiceFrom(p: Proposal, written: List<JournalEntry>): Choice? {
