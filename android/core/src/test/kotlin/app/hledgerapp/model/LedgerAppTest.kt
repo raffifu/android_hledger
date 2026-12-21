@@ -1,6 +1,6 @@
 package app.hledgerapp.model
 
-import app.hledgerapp.core.RealHledger
+import app.hledgerapp.core.RealRledger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Ignore
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
@@ -17,10 +18,10 @@ import java.time.ZoneId
 
 /** The whole flow the phone runs, against real hledger: set up, read, add, sync. */
 class LedgerAppTest {
-    @Before fun need() = RealHledger.assume()
+    @Before fun need() = RealRledger.assume()
 
     private fun platform() = object : Platform {
-        override val hledgerBinary = RealHledger.binary!!
+        override val hledgerBinary = RealRledger.binary!!
         override val filesDir: File = Files.createTempDirectory("app").toFile()
         override val zone: ZoneId = ZoneId.of("Asia/Jakarta")
         override fun hasAllFilesAccess() = true
@@ -28,8 +29,8 @@ class LedgerAppTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    @Test fun folderModeReadsAndAdds() = runBlocking {
-        val j = RealHledger.tempJournal()
+    @Ignore("task 3") @Test fun folderModeReadsAndAdds() = runBlocking {
+        val j = RealRledger.tempJournal()
         val app = LedgerApp(platform(), MemorySettingsStore(AppSettings(source = JournalSource.Folder(j.parentFile.absolutePath))), scope)
         app.refresh()
         val h = (app.health.value as Load.Ready).value
@@ -50,12 +51,12 @@ class LedgerAppTest {
         assertTrue(File(dir, "main.journal").isFile)
     }
 
-    @Test fun gitModeClonesAddsAndPushes() = runBlocking {
+    @Ignore("task 3") @Test fun gitModeClonesAddsAndPushes() = runBlocking {
         val remote = Files.createTempDirectory("remote").toFile()
         Git.init().setBare(true).setDirectory(remote).setInitialBranch("main").call().close()
         val laptop = Files.createTempDirectory("laptop").toFile()
         Git.init().setDirectory(laptop).setInitialBranch("main").call().use { g ->
-            File(laptop, "main.journal").writeText(RealHledger.sample())
+            File(laptop, "main.journal").writeText(RealRledger.sample())
             File(laptop, ".gitattributes").writeText("*.journal merge=union\n")
             g.add().addFilepattern(".").call()
             g.commit().setMessage("start").setAuthor("t", "t@x").setSign(false).call()

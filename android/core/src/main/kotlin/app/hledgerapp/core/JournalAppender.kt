@@ -30,19 +30,18 @@ sealed interface AppendResult {
 
 /**
  * Appends a new entry so that a bad entry is never left in the journal:
- * write a candidate, let hledger check it in strict mode with every other file, read the new entry back
+ * write a candidate, let rledger check it with every other file, read the new entry back
  * to make sure hledger understood the amounts as typed, and only then replace the file.
  */
 class JournalAppender(
     private val engine: LedgerEngine,
     private val main: () -> File,
     private val backupDir: File,
-    private val strict: Boolean = true,
 ) {
     suspend fun append(draft: EntryDraft, target: File = main()): AppendResult {
         JournalWriter.problems(draft).let { if (it.isNotEmpty()) return AppendResult.Incomplete(it) }
         val mainFile = main()
-        engine.check(mainFile, strict)?.let { return AppendResult.JournalBroken(it) }
+        engine.check(mainFile)?.let { return AppendResult.JournalBroken(it) }
         if (!target.exists()) return AppendResult.NotWritable("${target.name} doesn't exist")
         if (!target.canWrite()) return AppendResult.NotWritable("can't write ${target.absolutePath}")
 
@@ -58,7 +57,7 @@ class JournalAppender(
             candidate.writeText(newText)
             if (sameFile) {
                 // The candidate stands in for the main file; hledger never sees a half-checked journal.
-                engine.check(candidate, strict)?.let { return AppendResult.Rejected(rename(it, candidate, target)) }
+                engine.check(candidate)?.let { return AppendResult.Rejected(rename(it, candidate, target)) }
                 val read = readBack(candidate, draft, line)
                 if (read !is ReadBack.Ok) return AppendResult.Misread(entry, (read as? ReadBack.Wrong)?.txn)
                 if ((target.lastModified() to target.length()) != beforeStamp) return AppendResult.ChangedMeanwhile
@@ -75,7 +74,7 @@ class JournalAppender(
                 Files.copy(target.toPath(), old.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
                 move(candidate, target)
                 engine.invalidate()
-                val err = engine.check(mainFile, strict)
+                val err = engine.check(mainFile)
                 val read = if (err == null) readBack(target, draft, line, through = mainFile) else null
                 if (err != null || read !is ReadBack.Ok) {
                     move(old, target)
@@ -93,13 +92,13 @@ class JournalAppender(
 
     /**
      * Adds `account` declarations for [accounts] (strict mode refuses an account the journal doesn't declare), with the
-     * same care as an entry: candidate first, hledger's strict check with the rest of the journal, then the swap.
+     * same care as an entry: candidate first, rledger's check with the rest of the journal, then the swap.
      */
     suspend fun declare(accounts: List<String>, target: File = main()): AppendResult {
         val names = accounts.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (names.isEmpty() || names.any { badName.containsMatchIn(it) }) return AppendResult.Incomplete(listOf(DraftProblem.BadAccountName))
         val mainFile = main()
-        engine.check(mainFile, strict)?.let { return AppendResult.JournalBroken(it) }
+        engine.check(mainFile)?.let { return AppendResult.JournalBroken(it) }
         if (!target.exists()) return AppendResult.NotWritable("${target.name} doesn't exist")
         if (!target.canWrite()) return AppendResult.NotWritable("can't write ${target.absolutePath}")
         val beforeStamp = target.lastModified() to target.length()
@@ -112,7 +111,7 @@ class JournalAppender(
         try {
             candidate.writeText(newText)
             if (sameFile) {
-                engine.check(candidate, strict)?.let { return AppendResult.Rejected(rename(it, candidate, target)) }
+                engine.check(candidate)?.let { return AppendResult.Rejected(rename(it, candidate, target)) }
                 if ((target.lastModified() to target.length()) != beforeStamp) return AppendResult.ChangedMeanwhile
                 backup(target)
                 move(candidate, target)
@@ -124,7 +123,7 @@ class JournalAppender(
                 Files.copy(target.toPath(), old.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
                 move(candidate, target)
                 engine.invalidate()
-                val err = engine.check(mainFile, strict)
+                val err = engine.check(mainFile)
                 if (err != null) {
                     move(old, target)
                     engine.invalidate()

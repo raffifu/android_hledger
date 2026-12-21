@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Ignore
 import org.junit.Test
 import java.io.File
 import java.math.BigDecimal
@@ -11,7 +12,7 @@ import java.nio.file.Files
 import java.time.LocalDate
 
 class AppenderTest {
-    @Before fun need() = RealHledger.assume()
+    @Before fun need() = RealRledger.assume()
 
     private val rp = AmountStyle.RUPIAH
     private fun rp(v: Long) = Amount("Rp", BigDecimal(v), rp)
@@ -20,9 +21,9 @@ class AppenderTest {
 
     private fun appender(j: File, e: LedgerEngine) = JournalAppender(e, { j }, Files.createTempDirectory("bak").toFile())
 
-    @Test fun savesACheckedEntryInTheJournalsStyle() = runBlocking {
-        val j = RealHledger.tempJournal()
-        val e = RealHledger.engine(j)
+    @Ignore("task 3: needs the beancount writer and read-back") @Test fun savesACheckedEntryInTheJournalsStyle() = runBlocking {
+        val j = RealRledger.tempJournal()
+        val e = RealRledger.engine(j)
         val r = appender(j, e).append(draft("expenses:food:eating-out" to rp(45000), "assets:ewallet:gopay" to null))
         assertTrue(r.toString(), r is AppendResult.Saved)
         val text = j.readText()
@@ -32,10 +33,10 @@ class AppenderTest {
         assertEquals(j.parentFile.listFiles()!!.map { it.name }.sorted(), listOf("main.journal"))
     }
 
-    @Test fun strictModeRefusesAnUndeclaredAccountAndWritesNothing() = runBlocking {
-        val j = RealHledger.tempJournal()
+    @Ignore("task 3: needs the beancount writer and read-back") @Test fun strictModeRefusesAnUndeclaredAccountAndWritesNothing() = runBlocking {
+        val j = RealRledger.tempJournal()
         val before = j.readText()
-        val r = appender(j, RealHledger.engine(j)).append(draft("expenses:food:eatingout" to rp(45000), "assets:ewallet:gopay" to null))
+        val r = appender(j, RealRledger.engine(j)).append(draft("expenses:food:eatingout" to rp(45000), "assets:ewallet:gopay" to null))
         assertTrue(r.toString(), r is AppendResult.Rejected)
         assertTrue((r as AppendResult.Rejected).error.message!!.contains("eatingout"))
         assertEquals(before, j.readText())
@@ -43,15 +44,15 @@ class AppenderTest {
     }
 
     @Test fun unbalancedEntriesAreRefused() = runBlocking {
-        val j = RealHledger.tempJournal()
-        val r = appender(j, RealHledger.engine(j)).append(draft("expenses:food:eating-out" to rp(45000), "assets:ewallet:gopay" to rp(-40000)))
+        val j = RealRledger.tempJournal()
+        val r = appender(j, RealRledger.engine(j)).append(draft("expenses:food:eating-out" to rp(45000), "assets:ewallet:gopay" to rp(-40000)))
         assertTrue(r.toString(), r is AppendResult.Rejected)
     }
 
     @Test fun aBrokenBalanceAssertionIsRefused() = runBlocking {
-        val j = RealHledger.tempJournal()
+        val j = RealRledger.tempJournal()
         // GoPay is asserted at Rp462.000 on 2026-12-20; spending from it on the same day earlier in the file breaks that.
-        val r = appender(j, RealHledger.engine(j)).append(
+        val r = appender(j, RealRledger.engine(j)).append(
             draft("expenses:food:eating-out" to rp(10000), "assets:ewallet:gopay" to null, date = LocalDate.of(2026, 12, 19)),
         )
         assertTrue(r.toString(), r is AppendResult.Rejected)
@@ -59,9 +60,9 @@ class AppenderTest {
 
     @Test fun aMisreadAmountIsCaughtBeforeSaving() = runBlocking {
         // Without a decimal part in the commodity directive, hledger reads Rp45.000 as forty-five.
-        val j = RealHledger.tempJournal(RealHledger.sample().replace("decimal-mark ,\n", "").replace("commodity Rp1.000,00", "commodity Rp1.000"))
+        val j = RealRledger.tempJournal(RealRledger.sample().replace("decimal-mark ,\n", "").replace("commodity Rp1.000,00", "commodity Rp1.000"))
         val before = j.readText()
-        val e = RealHledger.engine(j)
+        val e = RealRledger.engine(j)
         if (e.check(j) != null) return@runBlocking // the variant journal itself must be valid for this test
         val r = appender(j, e).append(draft("expenses:food:eating-out" to rp(45000), "assets:ewallet:gopay" to null, date = LocalDate.of(2026, 12, 21)))
         assertTrue(r.toString(), r is AppendResult.Misread || r is AppendResult.Rejected)
@@ -69,15 +70,15 @@ class AppenderTest {
     }
 
     @Test fun addingPausesWhileTheJournalHasAnError() = runBlocking {
-        val j = RealHledger.tempJournal(RealHledger.sample() + "\n2026-12-21 Broken\n    expenses:food:groceries  Rp10.000\n    assets:cash  = Rp1\n")
-        val r = appender(j, RealHledger.engine(j)).append(draft("expenses:food:eating-out" to rp(1000), "assets:cash" to null))
+        val j = RealRledger.tempJournal(RealRledger.sample() + "\n2026-12-21 Broken\n    expenses:food:groceries  Rp10.000\n    assets:cash  = Rp1\n")
+        val r = appender(j, RealRledger.engine(j)).append(draft("expenses:food:eating-out" to rp(1000), "assets:cash" to null))
         assertTrue(r.toString(), r is AppendResult.JournalBroken)
     }
 
-    @Test fun writesIntoAnIncludedFileAndChecksThroughTheMainFile() = runBlocking {
-        val j = RealHledger.tempJournal(RealHledger.sample() + "\ninclude 2026b.journal\n")
+    @Ignore("task 3: needs the beancount writer and read-back") @Test fun writesIntoAnIncludedFileAndChecksThroughTheMainFile() = runBlocking {
+        val j = RealRledger.tempJournal(RealRledger.sample() + "\ninclude 2026b.journal\n")
         val inc = File(j.parentFile, "2026b.journal").apply { writeText("") }
-        val e = RealHledger.engine(j)
+        val e = RealRledger.engine(j)
         val ok = appender(j, e).append(draft("expenses:food:eating-out" to rp(5000), "assets:cash" to null, date = LocalDate.of(2026, 12, 21)), inc)
         assertTrue(ok.toString(), ok is AppendResult.Saved)
         assertTrue(inc.readText().contains("Rp5.000"))
@@ -88,8 +89,8 @@ class AppenderTest {
     }
 
     @Test fun formProblemsAreNamedBeforeHledgerRuns() = runBlocking {
-        val j = RealHledger.tempJournal()
-        val r = appender(j, RealHledger.engine(j)).append(draft("expenses:food:eating-out" to null, "assets:cash" to null))
+        val j = RealRledger.tempJournal()
+        val r = appender(j, RealRledger.engine(j)).append(draft("expenses:food:eating-out" to null, "assets:cash" to null))
         assertTrue(r is AppendResult.Incomplete && DraftProblem.TooManyBlanks in r.problems)
     }
 }

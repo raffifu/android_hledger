@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hledgerapp.core.LedgerError
 import app.hledgerapp.core.LocalLedgerEngine
-import app.hledgerapp.core.ProcessHledgerRunner
+import app.hledgerapp.core.ProcessLedgerRunner
 import app.hledgerapp.model.JournalSource
 import app.hledgerapp.model.LedgerApp
 import app.hledgerapp.model.UnpushedEntries
@@ -169,7 +169,7 @@ fun SetupScreen(app: LedgerApp, onDone: () -> Unit, onCancel: (() -> Unit)?) {
                     scope.launch {
                         val r = root!!
                         val file = File(r, main!!)
-                        val engine = LocalLedgerEngine(ProcessHledgerRunner(app.platform.hledgerBinary, File(app.platform.filesDir, "hledger").apply { mkdirs() }, { app.platform.zone }), { file })
+                        val engine = LocalLedgerEngine(ProcessLedgerRunner(app.platform.hledgerBinary, File(app.platform.filesDir, "hledger").apply { mkdirs() }, { app.platform.zone }), { file })
                         try {
                             val h = withContext(Dispatchers.IO) { engine.health() }
                             checkError = h.error

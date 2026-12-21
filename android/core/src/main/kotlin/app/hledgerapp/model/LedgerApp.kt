@@ -15,7 +15,7 @@ import app.hledgerapp.core.LedgerEngine
 import app.hledgerapp.core.LedgerError
 import app.hledgerapp.core.LocalLedgerEngine
 import app.hledgerapp.core.Period
-import app.hledgerapp.core.ProcessHledgerRunner
+import app.hledgerapp.core.ProcessLedgerRunner
 import app.hledgerapp.core.PullResult
 import app.hledgerapp.core.Transaction
 import kotlinx.coroutines.CoroutineScope
@@ -149,7 +149,7 @@ class LedgerApp(
         val main = mainJournal() ?: throw LedgerError.Failed("no journal chosen yet")
         val key = main.absolutePath
         engineFor?.let { (k, e) -> if (k == key) return e }
-        val e = LocalLedgerEngine(ProcessHledgerRunner(platform.hledgerBinary, workDir, { platform.zone }), { main })
+        val e = LocalLedgerEngine(ProcessLedgerRunner(platform.hledgerBinary, workDir, { platform.zone }), { main })
         engineFor = key to e
         return e
     }
