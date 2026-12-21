@@ -206,8 +206,8 @@ def test_internal_moves_are_not_spending(app):
         summary = await app["reports"].summary(owner, "2026-11")
         assert summary["by_category"] == {"Charity": 50000}
         journal = await app["reports"].journal(owner)
-        assert "assets:cash  IDR 300000" in journal
-        assert "expenses:fees  IDR 5000" in journal
+        assert "Assets:Cash  300000 IDR" in journal
+        assert "Expenses:Fees  5000 IDR" in journal
 
     asyncio.run(go())
 
