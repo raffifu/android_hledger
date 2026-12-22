@@ -137,7 +137,7 @@ object Bql {
             ':' !in t || key == "desc" -> (if (':' in t) v else t).let { "(${matches("payee", it)} OR ${matches("narration", it)})" }
             key == "payee" -> matches("payee", v)
             key == "acct" -> "has_account(${regex(v)})"
-            key == "tag" -> v.removePrefix("#").takeIf { TAG.matches(it) }?.let { "${literal(it)} IN tags" }
+            key == "tag" -> v.removePrefix("#").takeIf { TAG.matches(it) }?.let { "(${literal(it)} IN tags OR entry_meta(${literal(it)}) IS NOT NULL)" }
                 ?: throw LedgerError.QueryInvalid("\"$v\" isn't a tag name like trip or 2026-bali")
             key == "status" -> when (v) {
                 "!" -> "flag = '!'"
