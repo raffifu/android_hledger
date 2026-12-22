@@ -83,7 +83,7 @@ fun DetailScreen(app: LedgerApp, t: Transaction, nav: Navigator, onFilter: (Stri
                     }
                     Text(Fmt.longDate(t.date, s), color = c.fg2, style = MaterialTheme.typography.bodySmall)
                 }
-                if (t.tags.isNotEmpty()) ChipRow { t.tags.forEach { (k, v) -> Chip(if (v.isBlank()) "#$k" else "#$k: $v", false, { onFilter(QueryBuilder.tag(k)) }, mono = true) } }
+                if (t.tags.isNotEmpty()) ChipRow { t.tags.forEach { (k, v) -> Chip(if (v.isBlank()) "#$k" else "#$k: $v", false, { onFilter(QueryBuilder.tag(v.ifBlank { k })) }, mono = true) } }
             }
             DetailCard(s.postings) {
                 t.postings.forEachIndexed { i, p ->

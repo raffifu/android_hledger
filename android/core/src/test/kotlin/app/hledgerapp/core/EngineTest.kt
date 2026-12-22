@@ -145,7 +145,9 @@ class EngineTest {
         val e = RealRledger.engine(f)
         assertEquals(listOf("Bali | flight"), e.transactions("tag:trip").map { it.description })
         assertEquals(emptyList<String>(), e.transactions("tag:tri").map { it.description })
-        assertEquals(1, e.transactions("tag:shop").size) // key: value metadata counts as a tag too
+        assertEquals(1, e.transactions("tag:weekly").size) // a metadata value counts as a tag
+        assertEquals(0, e.transactions("tag:shop").size)
+        assertEquals(0, e.transactions("tag:week").size)
     }
 
     @Test fun shortTermsCannotBreakOutOfTheirLiteral() = runBlocking {

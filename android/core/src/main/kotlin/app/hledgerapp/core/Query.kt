@@ -127,6 +127,7 @@ object Bql {
     fun amount(v: String): String = v.takeIf { AMOUNT.matches(it) }
         ?: throw LedgerError.QueryInvalid("\"$v\" isn't an amount like 50000")
 
+    // shortcut: BQL has no way to scan meta values, so match the text of str(meta) ("key: value, ..."); upgrade if rledger gains one.
     private val TAG = Regex("""[\w/.-]+""")
 
     /** One short term as a BQL condition on entries; null when it isn't a short term this guard knows. */
@@ -137,7 +138,7 @@ object Bql {
             ':' !in t || key == "desc" -> (if (':' in t) v else t).let { "(${matches("payee", it)} OR ${matches("narration", it)})" }
             key == "payee" -> matches("payee", v)
             key == "acct" -> "has_account(${regex(v)})"
-            key == "tag" -> v.removePrefix("#").takeIf { TAG.matches(it) }?.let { "(${literal(it)} IN tags OR entry_meta(${literal(it)}) IS NOT NULL)" }
+            key == "tag" -> v.removePrefix("#").takeIf { TAG.matches(it) }?.let { "(${literal(it)} IN tags OR str(meta) ~ ${literal(": " + QueryBuilder.escapeRegex(it) + "[,}]")})" }
                 ?: throw LedgerError.QueryInvalid("\"$v\" isn't a tag name like trip or 2026-bali")
             key == "status" -> when (v) {
                 "!" -> "flag = '!'"
