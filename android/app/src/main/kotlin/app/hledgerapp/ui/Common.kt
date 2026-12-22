@@ -81,22 +81,28 @@ val LocalUiPlatform = staticCompositionLocalOf<UiPlatform> { error("no UiPlatfor
 val LocalResumeCount = androidx.compose.runtime.compositionLocalOf { 0 }
 
 object Fmt {
+    // DateTimeFormatter is thread-safe but costly to build, so share one per (pattern, locale). null pattern = localized MEDIUM date.
+    private val formatters = java.util.concurrent.ConcurrentHashMap<Pair<String?, java.util.Locale>, DateTimeFormatter>()
+    private fun fmt(pattern: String?, locale: java.util.Locale): DateTimeFormatter = formatters.getOrPut(pattern to locale) {
+        if (pattern == null) DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) else DateTimeFormatter.ofPattern(pattern, locale)
+    }
+
     fun amount(m: MixedAmount, sign: SignMode = SignMode.Normal, withCommodity: Boolean = true) = AmountFormat.format(m, sign, withCommodity)
 
     fun dayLabel(d: LocalDate, today: LocalDate, s: Strings): String = when (d) {
         today -> s.today
         today.minusDays(1) -> s.yesterday
-        else -> d.format(DateTimeFormatter.ofPattern(if (d.year == today.year) "EEEE d MMMM" else "EEEE d MMMM yyyy", s.locale))
+        else -> d.format(fmt(if (d.year == today.year) "EEEE d MMMM" else "EEEE d MMMM yyyy", s.locale))
     }
 
-    fun longDate(d: LocalDate, s: Strings): String = d.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", s.locale))
-    fun shortDate(d: LocalDate, s: Strings): String = d.format(DateTimeFormatter.ofPattern("d MMM", s.locale))
-    fun monthYear(d: LocalDate, s: Strings): String = d.format(DateTimeFormatter.ofPattern("MMMM yyyy", s.locale))
-    fun mediumDate(d: LocalDate, s: Strings): String = d.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(s.locale))
+    fun longDate(d: LocalDate, s: Strings): String = d.format(fmt("EEEE d MMMM yyyy", s.locale))
+    fun shortDate(d: LocalDate, s: Strings): String = d.format(fmt("d MMM", s.locale))
+    fun monthYear(d: LocalDate, s: Strings): String = d.format(fmt("MMMM yyyy", s.locale))
+    fun mediumDate(d: LocalDate, s: Strings): String = d.format(fmt(null, s.locale))
 
     fun time(i: Instant, zone: ZoneId, today: LocalDate, s: Strings): String {
         val z = i.atZone(zone)
-        val t = z.format(DateTimeFormatter.ofPattern("HH:mm", s.locale))
+        val t = z.format(fmt("HH:mm", s.locale))
         return if (z.toLocalDate() == today) t else shortDate(z.toLocalDate(), s) + " " + t
     }
 

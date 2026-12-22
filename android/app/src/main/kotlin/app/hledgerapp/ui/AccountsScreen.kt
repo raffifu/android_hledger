@@ -63,6 +63,8 @@ import app.hledgerapp.model.LedgerApp
 import app.hledgerapp.model.Load
 import app.hledgerapp.model.TreeRow
 import app.hledgerapp.model.valueOrLast
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -115,9 +117,10 @@ fun AccountsScreen(app: LedgerApp, model: AccountsModel, nav: Navigator) {
     val ui = LocalUiPlatform.current
     val recap by model.recap.collectAsState()
     val period by model.period.collectAsState()
-    model.expanded.collectAsState().value // re-read rows when the tree opens or closes
+    val expanded by model.expanded.collectAsState()
     val health by app.health.collectAsState()
-    val sync by app.sync.collectAsState()
+    val conflictCopies by remember(app) { app.sync.map { it.conflictCopies }.distinctUntilChanged() }.collectAsState(app.sync.value.conflictCopies)
+    val cards = remember(recap, expanded) { sections(model.rows()) }
     val scope = rememberCoroutineScope()
     var pickCustom by remember { mutableStateOf(false) }
     val today = LocalDate.now(ui.zone)
@@ -135,8 +138,8 @@ fun AccountsScreen(app: LedgerApp, model: AccountsModel, nav: Navigator) {
                 if (journalError != null) item {
                     JournalErrorNotice(journalError, s, onRetry = { scope.launch { app.refresh(force = true) } }, onCopy = ui::copy)
                 }
-                if (sync.conflictCopies.isNotEmpty()) item {
-                    Notice(s.conflictTitle, s.conflictBody, mono = sync.conflictCopies.joinToString("\n"), tone = Tone.Warning)
+                if (conflictCopies.isNotEmpty()) item {
+                    Notice(s.conflictTitle, s.conflictBody, mono = conflictCopies.joinToString("\n"), tone = Tone.Warning)
                 }
                 val r = recap.valueOrLast()
                 when {
@@ -156,7 +159,7 @@ fun AccountsScreen(app: LedgerApp, model: AccountsModel, nav: Navigator) {
                                 Text(periodNote(period, today, s), color = c.fg2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 4.dp))
                             }
                         }
-                        items(sections(model.rows()), key = { it.first().key }) { rows ->
+                        items(cards, key = { it.first().key }) { rows ->
                             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = c.s1, contentColor = c.fg)) {
                                 Column(Modifier.padding(vertical = 4.dp)) {
                                     rows.forEach { row ->

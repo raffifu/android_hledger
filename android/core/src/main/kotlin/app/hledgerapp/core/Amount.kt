@@ -6,6 +6,7 @@ import java.text.DecimalFormatSymbols
 import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
+import java.util.Optional
 
 /**
  * How numbers are typed: the decimal mark and digit grouping. Screens format amounts with
@@ -64,18 +65,25 @@ object AmountFormat {
     /** U+2212 MINUS SIGN, as in the design: easier to read than a hyphen next to digits. */
     const val MINUS = '−'
 
+    private val currencies = java.util.concurrent.ConcurrentHashMap<String, Optional<Currency>>()
+    private val formats = ThreadLocal.withInitial { HashMap<List<Any>, NumberFormat>() }
+
     /**
      * Screen text for an amount: an ISO currency is formatted with java.util.Currency in [locale]'s style
      * (Rp45.000, $45.50), anything else as the number followed by the commodity. Whole amounts drop the fraction.
      */
     fun format(a: Amount, sign: SignMode = SignMode.Normal, withCommodity: Boolean = true, locale: Locale = Locale.getDefault()): String {
-        val currency = runCatching { Currency.getInstance(a.commodity) }.getOrNull()
-        val nf = if (withCommodity && currency != null) NumberFormat.getCurrencyInstance(locale).also { it.currency = currency }
-        else NumberFormat.getNumberInstance(locale)
+        val currency = currencies.getOrPut(a.commodity) { Optional.ofNullable(runCatching { Currency.getInstance(a.commodity) }.getOrNull()) }.orElse(null)
         val scale = a.quantity.stripTrailingZeros().scale().coerceAtLeast(0)
         val places = if (scale == 0) 0 else maxOf(scale, currency?.defaultFractionDigits ?: 0)
-        nf.minimumFractionDigits = places
-        nf.maximumFractionDigits = places
+        // NumberFormat is not thread-safe, so each thread keeps its own.
+        val nf = formats.get().getOrPut(listOf(locale, a.commodity, withCommodity, places)) {
+            val f = if (withCommodity && currency != null) NumberFormat.getCurrencyInstance(locale).also { it.currency = currency }
+            else NumberFormat.getNumberInstance(locale)
+            f.minimumFractionDigits = places
+            f.maximumFractionDigits = places
+            f
+        }
         var num = nf.format(a.quantity.abs())
         if (withCommodity && currency == null && a.commodity.isNotEmpty()) num += " " + a.commodity
         val signText = when (sign) {

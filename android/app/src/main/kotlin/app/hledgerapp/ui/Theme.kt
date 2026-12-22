@@ -8,6 +8,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -102,7 +103,7 @@ object Ledger {
 
     /** Numbers line up in columns: tabular figures. */
     val numberStyle: TextStyle
-        @Composable get() = TextStyle(fontFamily = fonts.sans, fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold)
+        @Composable get() { val f = fonts; return remember(f) { TextStyle(fontFamily = f.sans, fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold) } }
 
     val monoStyle: TextStyle @Composable get() = TextStyle(fontFamily = fonts.mono, fontSize = 13.sp)
 }

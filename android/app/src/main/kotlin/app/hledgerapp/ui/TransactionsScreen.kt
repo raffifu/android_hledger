@@ -152,8 +152,7 @@ fun TransactionsScreen(app: LedgerApp, model: TransactionsModel, nav: Navigator)
             }
             else -> {
                 Text(s.count(list.size), color = c.fg2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                val page = list.take(shown)
-                val groups = page.groupBy { it.date }
+                val groups = remember(list, shown) { list.take(shown).groupBy { it.date } }
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                     groups.forEach { (day, txns) ->
                         item(key = "h$day") {
