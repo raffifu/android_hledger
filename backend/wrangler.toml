@@ -18,7 +18,7 @@ CASH_MODE = "asset"
 # Mails parsed per request. Keep it at 1 on the free plan (10 ms CPU per request).
 MAILS_PER_RUN = "1"
 # The Gmail label your existing Jago filter applies.
-GMAIL_LABEL = "Jago"
+GMAIL_LABEL = "Bank Transaction"
 PUBLIC_URL = "https://jago-spending-tracker.raffifebriandikau.workers.dev"
 PUBSUB_TOPIC = "projects/jago-spending-tracker/topics/jago-gmail"
 PUBSUB_SERVICE_ACCOUNT = "jago-push@jago-spending-tracker.iam.gserviceaccount.com"

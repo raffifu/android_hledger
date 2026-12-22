@@ -14,70 +14,60 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The core (amounts, hledger's JSON, query guard, saving, git merges) against real hledger 2.0.
+  # The core (amounts, the journal format, query guard, saving, git merges) against the real rledger.
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
-      - name: Core and plugin contract tests against hledger 2.0
+      - name: Core and plugin contract tests against rustledger
         run: nix run .#test -- :plugin-api:test --console=plain
 
-  # hledger 2.0 for arm64, static against musl. The first build cross-compiles GHC (an hour or two);
-  # the binary is cached and only rebuilt when the Nix files change.
-  hledger-arm64:
+  # rustledger for arm64, static against musl. Cross-compiled with Nix; the binary is cached and only
+  # rebuilt when the Nix files change.
+  rledger-arm64:
     runs-on: ubuntu-24.04
-    timeout-minutes: 340
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - name: Restore the arm64 hledger
+      - name: Restore the arm64 rledger
         id: cache
         uses: actions/cache@v4
         with:
-          path: hledger-arm64
-          key: hledger-arm64-${{ hashFiles('flake.lock', 'flake.nix', 'nix/**') }}
-      - if: steps.cache.outputs.cache-hit != 'true'
-        name: Free disk space for the GHC build
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-      - if: steps.cache.outputs.cache-hit != 'true'
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
+          path: rledger-arm64
+          key: rledger-arm64-${{ hashFiles('flake.lock', 'flake.nix', 'nix/**') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: cachix/install-nix-action@v31
-        with:
-          extra_nix_config: |
-            extra-platforms = aarch64-linux
       - if: steps.cache.outputs.cache-hit != 'true'
-        name: Build hledger for arm64
+        name: Build rledger for arm64
         run: |
-          nix build -L .#hledgerAndroid
-          mkdir -p hledger-arm64
-          cp result/libhledger.so result/libhledger.so.sha256 hledger-arm64/
-          chmod 755 hledger-arm64/libhledger.so
+          nix build -L .#rustledgerAndroid
+          mkdir -p rledger-arm64
+          cp result/librledger.so result/librledger.so.sha256 rledger-arm64/
+          chmod 755 rledger-arm64/librledger.so
       - name: Check the binary
         run: |
-          file hledger-arm64/libhledger.so
-          echo "$(cat hledger-arm64/libhledger.so.sha256)  hledger-arm64/libhledger.so" | sha256sum -c -
+          file rledger-arm64/librledger.so
+          echo "$(cat rledger-arm64/librledger.so.sha256)  rledger-arm64/librledger.so" | sha256sum -c -
       - uses: actions/upload-artifact@v4
         with:
-          name: hledger-arm64
-          path: hledger-arm64/
+          name: rledger-arm64
+          path: rledger-arm64/
           retention-days: 30
 
-  # The APK, with the arm64 hledger inside. Also runs the core tests with that very binary, under qemu.
+  # The APK, with the arm64 rledger inside. Also runs the core tests with that very binary, under qemu.
   apk:
-    needs: [test, hledger-arm64]
+    needs: [test, rledger-arm64]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: hledger-arm64
-          path: hledger-arm64
-      - run: chmod 755 hledger-arm64/libhledger.so
+          name: rledger-arm64
+          path: rledger-arm64
+      - run: chmod 755 rledger-arm64/librledger.so
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -86,15 +76,15 @@ jobs:
       - uses: docker/setup-qemu-action@v3
         with:
           platforms: arm64
-      - name: Core tests with the arm64 hledger
+      - name: Core tests with the arm64 rledger
         working-directory: android
-        run: ./gradlew -PcoreOnly=true :core:test -Phledger.test.binary="$GITHUB_WORKSPACE/hledger-arm64/libhledger.so" --console=plain
+        run: ./gradlew -PcoreOnly=true :core:test -Prledger.test.binary="$GITHUB_WORKSPACE/rledger-arm64/librledger.so" --console=plain
       - name: Jago plugin tests
         working-directory: android
         run: ./gradlew :plugins:jago:testDebugUnitTest --console=plain
       - name: Build the release APK
         working-directory: android
-        run: ./gradlew assembleRelease -Phledger.binary="$GITHUB_WORKSPACE/hledger-arm64/libhledger.so" -Phledger.sha256="$(cat "$GITHUB_WORKSPACE/hledger-arm64/libhledger.so.sha256")" --console=plain
+        run: ./gradlew assembleRelease -Prledger.binary="$GITHUB_WORKSPACE/rledger-arm64/librledger.so" -Prledger.sha256="$(cat "$GITHUB_WORKSPACE/rledger-arm64/librledger.so.sha256")" --console=plain
       - uses: actions/upload-artifact@v4
         with:
           name: app-release-apk

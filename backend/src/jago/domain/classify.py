@@ -26,7 +26,7 @@ class Classification:
     is_internal: bool  # money moving between the owner's own accounts
     needs_category: bool  # ask a family member to pick a category
     auto_category: str | None = None  # category name set without asking (e.g. Charity)
-    fixed_account: str | None = None  # hledger account that never takes a category (fees, cash)
+    fixed_account: str | None = None  # ledger account that never takes a category (fees, cash)
     reason: str = ""
 
 

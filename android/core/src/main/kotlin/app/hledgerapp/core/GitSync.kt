@@ -43,7 +43,7 @@ sealed interface PullResult {
  * Keeps a clone of the journal repository in the app's own storage.
  *
  * Merges use the same rule as git's `merge=union`: when both sides changed the same place in a journal file,
- * both sets of lines are kept (ours first). hledger's strict check runs after every merge to catch anything
+ * both sets of lines are kept (ours first). rledger's strict check runs after every merge to catch anything
  * that combined badly. JGit doesn't apply the union driver from .gitattributes by itself, so it is done here.
  */
 class GitSync(
@@ -51,7 +51,7 @@ class GitSync(
     private val author: () -> GitAuthor,
     private val auth: () -> GitAuth?,
     private val isJournal: (String) -> Boolean = { p ->
-        p.endsWith(".journal") || p.endsWith(".hledger") || p.endsWith(".j") || p.endsWith(".ledger")
+        p.endsWith(".beancount") || p.endsWith(".bean")
     },
 ) {
     init { prepare }
@@ -84,6 +84,8 @@ class GitSync(
                 behind = count(w, remote, local)
             }
         }
+        // A remote with no branch yet (a new empty repository): everything we have is still to push.
+        if (local != null && remote == null) ahead = RevWalk(repo).use { w -> w.markStart(w.parseCommit(local)); w.count() }
         SyncState(ahead, behind, branch, local?.name)
     }
 

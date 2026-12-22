@@ -1,0 +1,73 @@
+{
+  "columns": [
+    "id",
+    "date",
+    "flag",
+    "payee",
+    "narration",
+    "tags",
+    "filename",
+    "lineno",
+    "meta"
+  ],
+  "row_count": 4,
+  "rows": [
+    [
+      10,
+      "2026-11-30",
+      "*",
+      null,
+      "Opening balances",
+      [],
+      "/journal/main.beancount",
+      15,
+      {
+        "filename": "/journal/main.beancount",
+        "lineno": 15
+      }
+    ],
+    [
+      11,
+      "2026-12-01",
+      "*",
+      null,
+      "Salary",
+      [],
+      "/journal/main.beancount",
+      21,
+      {
+        "filename": "/journal/main.beancount",
+        "lineno": 21
+      }
+    ],
+    [
+      12,
+      "2026-12-19",
+      "*",
+      "Superindo",
+      "weekly shop",
+      [],
+      "/journal/main.beancount",
+      25,
+      {
+        "filename": "/journal/main.beancount",
+        "lineno": 25,
+        "shop": "weekly"
+      }
+    ],
+    [
+      13,
+      "2026-12-20",
+      "!",
+      "Kopi Kenangan",
+      "",
+      [],
+      "/journal/main.beancount",
+      30,
+      {
+        "filename": "/journal/main.beancount",
+        "lineno": 30
+      }
+    ]
+  ]
+}

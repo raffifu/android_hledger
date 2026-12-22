@@ -1,6 +1,6 @@
 package app.hledgerapp.plugins
 
-import app.hledgerapp.core.RealHledger
+import app.hledgerapp.core.RealRledger
 import app.hledgerapp.model.AddOutcome
 import app.hledgerapp.model.AppSettings
 import app.hledgerapp.model.JournalSource
@@ -30,9 +30,9 @@ import java.io.File
 import java.nio.file.Files
 import java.time.ZoneId
 
-/** Plugin proposals through the real save path: strict check, read-back, tags, doubles, and never written twice. */
+/** Plugin proposals through the real save path: strict check, tags, doubles, and never written twice. */
 class PluginHostTest {
-    @Before fun need() = RealHledger.assume()
+    @Before fun need() = RealRledger.assume()
 
     private class FakePlugin : Plugin {
         override val id = "jago"
@@ -47,16 +47,16 @@ class PluginHostTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private fun setup(): Triple<LedgerApp, PluginHost, FakePlugin> {
-        val j = RealHledger.tempJournal()
+    private fun setup(journal: String = RealRledger.sample()): Triple<LedgerApp, PluginHost, FakePlugin> {
+        val j = RealRledger.tempJournal(journal)
         val files = Files.createTempDirectory("app").toFile()
         val platform = object : Platform {
-            override val hledgerBinary = RealHledger.binary!!
+            override val rledgerBinary = RealRledger.binary!!
             override val filesDir: File = files
             override val zone: ZoneId = ZoneId.of("Asia/Jakarta")
             override fun hasAllFilesAccess() = true
         }
-        val app = LedgerApp(platform, MemorySettingsStore(AppSettings(source = JournalSource.Folder(j.parentFile.absolutePath), plugins = setOf("jago"))), scope)
+        val app = LedgerApp(platform, MemorySettingsStore(AppSettings(source = JournalSource.Folder(j.parentFile.absolutePath), mainFile = j.name, plugins = setOf("jago"))), scope)
         val plugin = FakePlugin()
         val storage = MemoryPluginStorage()
         return Triple(app, PluginHost(app, InboxStore(File(files, "inbox.json")), listOf(plugin), { storage }), plugin)
@@ -64,24 +64,34 @@ class PluginHostTest {
 
     private fun spend(id: String, amount: Long, target: String? = null, auto: Boolean = target != null, date: String = "2026-12-20") = Proposal(
         pluginId = "jago", id = id, date = date, amount = amount, payee = "Warung Contoh", flow = Flow.Spending,
-        account = "assets:bank:jago:main", target = target, auto = auto,
-        choices = listOf(Choice("Eating out", "expenses:food:eating-out", "c1"), Choice("Groceries", "expenses:food:groceries", "c2")),
+        account = "Assets:Bank:Jago:Main", target = target, auto = auto,
+        choices = listOf(Choice("Eating out", "Expenses:Food:Eating-Out", "c1"), Choice("Groceries", "Expenses:Food:Groceries", "c2")),
         tags = listOf(Tag("method", "qris")), detail = "QRIS",
     )
 
     @Test fun autoProposalIsWrittenOnceWithTags() = runBlocking {
         val (app, host, plugin) = setup()
-        plugin.next = listOf(spend("T1", 45000, "expenses:food:eating-out"))
+        plugin.next = listOf(spend("T1", 45000, "Expenses:Food:Eating-Out"))
         host.sync(plugin)
         val text = app.mainJournal()!!.readText()
-        assertTrue(text, text.contains("2026-12-20 Warung Contoh  ; jago:T1, method:qris"))
-        assertTrue(text, text.contains("Rp45.000"))
+        assertTrue(text, text.contains("2026-12-20 * \"Warung Contoh\" \"\"\n  jago: \"T1\"\n  method: \"qris\"\n"))
+        assertTrue(text, text.contains("  Expenses:Food:Eating-Out  45000 IDR"))
+        assertTrue(text, !text.contains("#"))
         assertTrue(host.items.value.isEmpty())
         assertEquals(listOf("T1" to Resolution.Written), plugin.resolved)
-        // The server didn't hear and offers it again: the journal's tag wins, nothing is written twice.
+        // The server didn't hear and offers it again: the journal metadata wins, nothing is written twice.
         host.sync(plugin)
-        assertEquals(1, Regex("jago:T1").findAll(app.mainJournal()!!.readText()).count())
+        assertEquals(1, Regex("jago: \"T1\"").findAll(app.mainJournal()!!.readText()).count())
         assertEquals(2, plugin.resolved.size)
+    }
+
+    @Test fun pluginEntriesAreRupiahWhateverTheMainCurrency() = runBlocking {
+        val (app, host, plugin) = setup(RealRledger.sample().replace("\"operating_currency\" \"IDR\"", "\"operating_currency\" \"USD\""))
+        plugin.next = listOf(spend("T9", 45000, "Expenses:Food:Eating-Out"))
+        host.sync(plugin)
+        val text = app.mainJournal()!!.readText()
+        assertTrue(text, text.contains("  Expenses:Food:Eating-Out  45000 IDR"))
+        assertTrue(text, !text.contains("45000 USD"))
     }
 
     @Test fun waitingProposalSavesOnPick() = runBlocking {
@@ -93,14 +103,15 @@ class PluginHostTest {
         assertEquals(ItemState.Waiting, item.state)
         val out = host.pick(item.proposal.key, item.proposal.choices[1])
         assertTrue(out.toString(), out is PickOutcome.Saved)
-        assertTrue(app.mainJournal()!!.readText().contains("expenses:food:groceries"))
+        assertTrue(app.mainJournal()!!.readText().contains("2026-12-18 * \"Warung Contoh\""))
+        assertTrue(app.mainJournal()!!.readText().contains("  Expenses:Food:Groceries  27000 IDR\n"))
         assertTrue(host.items.value.isEmpty())
     }
 
     @Test fun handTypedEntryLooksAlreadyAdded() = runBlocking {
         val (_, host, plugin) = setup()
         // The fixture has Superindo, Rp412.000 from assets:bank:jago:main on 2026-12-19, typed by hand.
-        plugin.next = listOf(spend("T3", 412000, "expenses:food:groceries", date = "2026-12-20"))
+        plugin.next = listOf(spend("T3", 412000, "Expenses:Food:Groceries", date = "2026-12-20"))
         host.sync(plugin)
         val item = host.items.value.single()
         assertEquals(ItemState.LooksAdded, item.state)
@@ -115,13 +126,20 @@ class PluginHostTest {
         host.sync(plugin)
         val item = host.items.value.single()
         assertEquals(ItemState.Failed, item.state)
-        assertTrue(item.message!!.contains("expenses:charity"))
-        assertTrue(!app.mainJournal()!!.readText().contains("jago:T4"))
+        assertTrue(item.message!!.contains("Expenses:Charity"))
+        assertTrue(!app.mainJournal()!!.readText().contains("jago: \"T4\""))
         val declared = app.declareAccounts(listOf("expenses:charity"))
         assertTrue(declared.toString(), declared is AddOutcome.Saved)
         host.sync(plugin)
         assertTrue(host.items.value.isEmpty())
-        assertTrue(app.mainJournal()!!.readText().contains("account expenses:charity"))
-        assertTrue(app.mainJournal()!!.readText().contains("jago:T4"))
+        assertTrue(app.mainJournal()!!.readText().contains("2000-01-01 open Expenses:Charity\n"))
+        assertTrue(app.mainJournal()!!.readText().contains("jago: \"T4\""))
+    }
+
+    @Test fun lowercaseAccountsAreWrittenCapitalised() = runBlocking {
+        val (app, host, plugin) = setup()
+        plugin.next = listOf(spend("T5", 9000, "expenses:food:groceries", date = "2026-12-21").copy(account = "assets:bank:jago:main"))
+        host.sync(plugin)
+        assertTrue(app.mainJournal()!!.readText().contains("  Expenses:Food:Groceries  9000 IDR\n  Assets:Bank:Jago:Main\n"))
     }
 }

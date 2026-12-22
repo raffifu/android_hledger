@@ -14,6 +14,9 @@ import app.hledgerapp.core.Transaction
 import java.math.BigDecimal
 import java.time.LocalDate
 
+/** Plugin entries (Jago) are always Rupiah, whatever the journal's main currency. */
+const val PLUGIN_COMMODITY = "IDR"
+
 enum class DateChoice { Today, Yesterday, Pick }
 
 data class SplitLine(val account: String = "", val amount: String = "")
@@ -43,6 +46,8 @@ data class AddForm(
     val moreOpen: Boolean = false,
     val split: Boolean = false,
     val lines: List<SplitLine> = emptyList(),
+    /** Metadata lines kept from a plugin proposal, so a save from the Add screen is still recognised. */
+    val meta: List<Pair<String, String>> = emptyList(),
 ) {
     fun date(today: LocalDate): LocalDate = when (date) {
         DateChoice.Today -> today
@@ -50,9 +55,12 @@ data class AddForm(
         DateChoice.Pick -> customDate ?: today
     }
 
+    /** The commodity this form writes: a form carrying plugin metadata is a plugin entry. */
+    fun commodity(main: String): String = if (meta.isEmpty()) main else PLUGIN_COMMODITY
+
     fun amountValue(): BigDecimal? = amount.filter { it.isDigit() }.trimStart('0').ifEmpty { null }?.let { BigDecimal(it) }
 
-    /** The postings this form stands for. In the simple form the second line is left for hledger to fill. */
+    /** The postings this form stands for. In the simple form the second line is left for rledger to fill. */
     fun draft(today: LocalDate, commodity: String, style: AmountStyle): EntryDraft {
         val amt = amountValue()?.let { Amount(commodity, it, style) }
         val postings = if (split) {
@@ -64,7 +72,7 @@ data class AddForm(
             TxnKind.Income -> listOf(DraftPosting(account, amt), DraftPosting(category, null))
             else -> listOf(DraftPosting(category, amt), DraftPosting(account, null))
         }
-        return EntryDraft(date(today), status, "", description.trim(), note.trim(), postings)
+        return EntryDraft(date(today), status, description.trim(), note.trim(), meta = meta, postings = postings)
     }
 
     fun problems(today: LocalDate, commodity: String, style: AmountStyle): List<DraftProblem> {

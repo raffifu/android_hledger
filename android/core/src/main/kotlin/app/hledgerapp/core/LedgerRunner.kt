@@ -8,23 +8,23 @@ import kotlin.concurrent.thread
 
 data class ProcessResult(val exitCode: Int, val stdout: String, val stderr: String, val millis: Long)
 
-/** Runs hledger with an argument list. No shell is ever involved. */
-fun interface HledgerRunner {
+/** Runs the ledger engine (rledger) with an argument list. No shell is ever involved. */
+fun interface LedgerRunner {
     fun run(args: List<String>, timeoutMillis: Long): ProcessResult
 }
 
 class TimeoutException(message: String) : Exception(message)
 
 /**
- * Runs the hledger binary as a child process. On Android the binary is the app's libhledger.so in the
+ * Runs the rledger binary as a child process. On Android the binary is the app's librledger.so in the
  * native library folder, the only place an app may run files from since Android 10.
  */
-class ProcessHledgerRunner(
+class ProcessLedgerRunner(
     private val binary: File,
     private val workDir: File,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
     private val extraEnv: Map<String, String> = emptyMap(),
-) : HledgerRunner {
+) : LedgerRunner {
 
     override fun run(args: List<String>, timeoutMillis: Long): ProcessResult {
         val started = System.nanoTime()
@@ -32,34 +32,36 @@ class ProcessHledgerRunner(
             .directory(workDir)
         val env = pb.environment()
         env.keys.retainAll(setOf("PATH", "ANDROID_ROOT", "ANDROID_DATA"))
-        // hledger 2.0 stops with "env var PATH not found" when PATH is missing.
+        // Some tools stop when PATH is missing; give a minimal one.
         if (env["PATH"].isNullOrEmpty()) env["PATH"] = "/system/bin:/bin:/usr/bin"
         env["HOME"] = workDir.absolutePath
         env["TMPDIR"] = workDir.absolutePath
-        // musl and GHC read the encoding from the locale; C.UTF-8 makes it UTF-8 without locale files.
+        // musl reads the encoding from the locale; C.UTF-8 makes it UTF-8 without locale files.
         env["LANG"] = "C.UTF-8"
         env["LC_ALL"] = "C.UTF-8"
         // Android has no /etc/localtime, so "today" needs the zone as a POSIX TZ string.
         env["TZ"] = posixTz(zone())
         env["COLUMNS"] = "200"
+        // rledger otherwise writes a .<file>.cache next to the journal, which would land in the git repo.
+        env["BEANCOUNT_DISABLE_LOAD_CACHE"] = "1"
         env.putAll(extraEnv)
         val p = pb.start()
         p.outputStream.close()
         var out = ""
         var err = ""
-        val t1 = thread(name = "hledger-out") { out = p.inputStream.bufferedReader(Charsets.UTF_8).readText() }
-        val t2 = thread(name = "hledger-err") { err = p.errorStream.bufferedReader(Charsets.UTF_8).readText() }
+        val t1 = thread(name = "ledger-out") { out = p.inputStream.bufferedReader(Charsets.UTF_8).readText() }
+        val t2 = thread(name = "ledger-err") { err = p.errorStream.bufferedReader(Charsets.UTF_8).readText() }
         val finished = try {
             p.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)
         } catch (e: InterruptedException) {
-            // The caller gave up (a newer load replaced this one): stop hledger instead of letting it run on.
+            // The caller gave up (a newer load replaced this one): stop rledger instead of letting it run on.
             p.destroyForcibly()
             throw e
         }
         if (!finished) {
             p.destroyForcibly()
             t1.join(1000); t2.join(1000)
-            throw TimeoutException("hledger took longer than ${timeoutMillis / 1000} seconds")
+            throw TimeoutException("rledger took longer than ${timeoutMillis / 1000} seconds")
         }
         t1.join(); t2.join()
         return ProcessResult(p.exitValue(), out, err, (System.nanoTime() - started) / 1_000_000)

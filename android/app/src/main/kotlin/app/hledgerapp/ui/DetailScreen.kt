@@ -16,7 +16,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,64 +62,76 @@ fun DetailScreen(app: LedgerApp, t: Transaction, nav: Navigator, onFilter: (Stri
     val sum = TxnView.summarize(t, accounts)
 
     Column(Modifier.fillMaxSize()) {
-        BackHeader(s.transaction, onBack = { nav.pop() })
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StatusMark(t.status, s)
-                Spacer(Modifier.width(8.dp))
-                Text(Fmt.statusLabel(t.status, s), color = if (t.status == Status.Pending) c.pending else c.fg2, style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.width(12.dp))
-                Text(Fmt.longDate(t.date, s), color = c.fg2, style = MaterialTheme.typography.labelLarge)
+        BackHeader(s.transaction, onBack = { nav.pop() }) {
+            if (text != null) IconButton(onClick = { ui.copy(text); copied = true }) {
+                Icon(Icons.Outlined.ContentCopy, contentDescription = if (copied) s.copied else s.copyJournal)
             }
-            Text(t.payee.ifBlank { t.description }, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
-            if (t.note.isNotBlank()) Text(t.note, color = c.fg2)
-            if (t.code.isNotBlank()) Text(s.code + " " + t.code, color = c.fg2)
-            Text(
-                Fmt.amount(sum.amount, if (sum.kind == TxnKind.Income) SignMode.Always else SignMode.None),
-                style = Ledger.numberStyle.copy(fontSize = 32.sp, fontWeight = FontWeight.ExtraBold),
-                color = if (sum.kind == TxnKind.Income) c.ok else c.fg,
-            )
-            SectionLabel(s.postings)
-            Surface(color = c.s1, shape = RoundedCornerShape(16.dp)) {
-                Column {
-                    t.postings.forEach { p ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { nav.push(Route.Register(p.account)) }
-                                .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Mono(if (p.real) p.account else "(${p.account})", Modifier.weight(1f), color = c.fg)
-                            Spacer(Modifier.width(8.dp))
-                            Text(Fmt.amount(p.amounts), style = Ledger.numberStyle)
-                        }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(t.payee.ifBlank { t.description }, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold), modifier = Modifier.semantics { heading() })
+                if (t.note.isNotBlank()) Text(t.note, color = c.fg2, style = MaterialTheme.typography.bodyLarge)
+                if (t.code.isNotBlank()) Text(s.code + " " + t.code, color = c.fg2)
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val (bg, fg) = when (t.status) {
+                        Status.Cleared -> c.okContainer to c.ok
+                        Status.Pending -> c.pendingContainer to c.pending
+                        Status.Unmarked -> c.s2 to c.fg2
+                    }
+                    Surface(color = bg, shape = RoundedCornerShape(8.dp)) {
+                        Text(Fmt.statusLabel(t.status, s), color = fg, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                    }
+                    Text(Fmt.longDate(t.date, s), color = c.fg2, style = MaterialTheme.typography.bodySmall)
+                }
+                if (t.tags.isNotEmpty()) ChipRow { t.tags.forEach { (k, v) -> Chip(if (v.isBlank()) "#$k" else "#$k: $v", false, { onFilter(QueryBuilder.tag(k)) }, mono = true) } }
+            }
+            DetailCard(s.postings) {
+                t.postings.forEachIndexed { i, p ->
+                    if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = c.s2)
+                    Row(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button) { nav.push(Route.Register(p.account)) }
+                            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Mono(if (p.real) p.account else "(${p.account})", Modifier.weight(1f), color = c.fg)
+                        Spacer(Modifier.width(8.dp))
+                        Text(Fmt.amount(p.amounts), style = Ledger.numberStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold))
                     }
                 }
             }
-            if (t.tags.isNotEmpty()) {
-                SectionLabel(s.tags)
-                ChipRow { t.tags.forEach { (k, v) -> Chip(if (v.isBlank()) k else "$k: $v", false, { onFilter(QueryBuilder.tag(k, v.ifBlank { null })) }, mono = true) } }
-            }
             if (text != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionLabel(s.inTheJournal, Modifier.weight(1f))
-                    t.start?.let { Mono(it.file.substringAfterLast('/') + ":" + it.line) }
-                }
-                Surface(color = c.s2, shape = RoundedCornerShape(12.dp)) {
-                    Mono(text, Modifier.padding(14.dp).horizontalScroll(rememberScrollState()), color = c.fg, size = 12)
-                }
-                TextButton(onClick = { ui.copy(text); copied = true }, modifier = Modifier.heightIn(min = 44.dp)) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (copied) s.copied else s.copyJournal)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        s.inTheJournal.uppercase() + (t.start?.let { " · " + it.file.substringAfterLast('/') + ":" + it.line } ?: ""),
+                        style = MaterialTheme.typography.labelMedium, color = c.fg2, modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                    Surface(color = c.s2, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        Mono(text, Modifier.padding(12.dp).horizontalScroll(rememberScrollState()), color = c.fg, size = 11)
+                    }
                 }
             }
-            SectionLabel(s.moreLikeThis)
-            if (t.payee.isNotBlank()) LikeRow(s.allFrom(t.payee), QueryBuilder.payee(t.payee)) { onFilter(QueryBuilder.payee(t.payee)) }
-            sum.lead?.let { p -> LikeRow(s.allIn(Accounts.label(p.account)), QueryBuilder.account(p.account, exact = true)) { onFilter(QueryBuilder.account(p.account, exact = true)) } }
-            LikeRow(s.addLikeThis, s.addLikeThisSub) {
-                nav.push(Route.Add(likeThis(t, sum.kind, sum.lead?.account, sum.other?.account)))
+            DetailCard(s.moreLikeThis) {
+                var first = true
+                fun sep(): Boolean = first.also { first = false }
+                if (t.payee.isNotBlank()) LikeRow(s.allFrom(t.payee), QueryBuilder.payee(t.payee), sep()) { onFilter(QueryBuilder.payee(t.payee)) }
+                sum.lead?.let { p -> LikeRow(s.allIn(Accounts.label(p.account)), QueryBuilder.account(p.account, exact = true), sep()) { onFilter(QueryBuilder.account(p.account, exact = true)) } }
+                LikeRow(s.addLikeThis, s.addLikeThisSub, sep()) {
+                    nav.push(Route.Add(likeThis(t, sum.kind, sum.lead?.account, sum.other?.account)))
+                }
             }
             Spacer(Modifier.size(24.dp))
+        }
+    }
+}
+
+/** A white card with its small blue heading, like the mockup's Postings and More like this. */
+@Composable
+private fun DetailCard(title: String, content: @Composable () -> Unit) {
+    val c = Ledger.colors
+    Surface(color = c.s1, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 4.dp)) {
+            Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, color = c.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp))
+            content()
         }
     }
 }
@@ -127,13 +142,17 @@ private fun likeThis(t: Transaction, kind: TxnKind, lead: String?, other: String
 }
 
 @Composable
-private fun LikeRow(title: String, sub: String, onClick: () -> Unit) {
+private fun LikeRow(title: String, sub: String, first: Boolean, onClick: () -> Unit) {
     val c = Ledger.colors
-    Surface(color = c.s1, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Mono(sub)
+    if (!first) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = c.s2)
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = c.fg2, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = c.fg2, modifier = Modifier.size(18.dp))
     }
 }
-

@@ -10,17 +10,27 @@ import java.nio.file.Files
 import java.time.LocalDate
 
 class WriterAndMergeTest {
-    private val rp = AmountStyle.RUPIAH
 
-    @Test fun rendersAnEntry() {
+    @Test fun rendersABeancountTransaction() {
         val d = EntryDraft(
-            date = LocalDate.of(2026, 12, 20), status = Status.Pending, description = "Kopi; Kenangan", comment = "trip: bandung",
-            postings = listOf(DraftPosting("expenses:food:eating-out", Amount("Rp", BigDecimal(45000), rp)), DraftPosting("assets:ewallet:gopay", null)),
+            date = LocalDate.of(2026, 12, 21), status = Status.Pending, payee = "Kopi \"Kenangan\"", narration = "C:\\ oat\nlatte",
+            tags = listOf("trip-bandung"),
+            postings = listOf(DraftPosting("Expenses:Food:Eating-Out", Amount("IDR", BigDecimal(45000))), DraftPosting("Assets:Ewallet:Gopay", null)),
         )
         assertEquals(
-            "2026-12-20 ! Kopi  ; Kenangan, trip: bandung\n    expenses:food:eating-out    Rp45.000\n    assets:ewallet:gopay\n",
+            "2026-12-21 ! \"Kopi \\\"Kenangan\\\"\" \"C:\\\\ oat latte\" #trip-bandung\n" +
+                "  Expenses:Food:Eating-Out  45000 IDR\n" +
+                "  Assets:Ewallet:Gopay\n",
             JournalWriter.render(d),
         )
+    }
+
+    @Test fun anUnmarkedEntryIsCompleteWithAnEmptyNarration() {
+        val d = EntryDraft(
+            date = LocalDate.of(2026, 12, 21), payee = "Superindo",
+            postings = listOf(DraftPosting("Expenses:Food:Groceries", Amount("IDR", BigDecimal("1250.5"))), DraftPosting("Assets:Cash", Amount("IDR", BigDecimal("-1250.5")))),
+        )
+        assertEquals("2026-12-21 * \"Superindo\" \"\"\n  Expenses:Food:Groceries  1250.5 IDR\n  Assets:Cash              -1250.5 IDR\n", JournalWriter.render(d))
     }
 
     @Test fun appendsWithOneBlankLine() {
@@ -33,7 +43,7 @@ class WriterAndMergeTest {
 
     @Test fun namesFormProblems() {
         fun d(vararg p: DraftPosting) = EntryDraft(LocalDate.now(), postings = p.toList())
-        val a = Amount("Rp", BigDecimal(1), rp)
+        val a = Amount("IDR", BigDecimal(1))
         assertTrue(DraftProblem.SameAccount in JournalWriter.problems(d(DraftPosting("x", a), DraftPosting("x", null))))
         assertTrue(DraftProblem.MissingAccount in JournalWriter.problems(d(DraftPosting("x", a), DraftPosting("", a))))
         assertTrue(DraftProblem.BadAccountName in JournalWriter.problems(d(DraftPosting("a  b", a), DraftPosting("y", null))))
@@ -69,23 +79,23 @@ class WriterAndMergeTest {
     }
 
     @Test fun gitSyncMergesJournalLinesFromTwoDevices() {
-        val (remote, laptop) = laptopAndRemote("main.journal", "2026-12-01 A\n  a  1\n  b\n")
+        val (remote, laptop) = laptopAndRemote("main.beancount", "2026-12-01 A\n  a  1\n  b\n")
         val phoneDir = tmp()
         val phone = GitSync(phoneDir, { GitAuthor("Phone", "phone@example.invalid") }, { null })
         phone.cloneFrom(remote.toURI().toString())
         // both add an entry
-        File(phoneDir, "main.journal").appendText("\n2026-12-20 Phone\n  a  2\n  b\n")
-        assertTrue(phone.commit(listOf("main.journal"), "Add Phone"))
+        File(phoneDir, "main.beancount").appendText("\n2026-12-20 Phone\n  a  2\n  b\n")
+        assertTrue(phone.commit(listOf("main.beancount"), "Add Phone"))
         Git.open(laptop).use { g ->
-            File(laptop, "main.journal").appendText("\n2026-12-20 Laptop\n  a  3\n  b\n")
-            g.add().addFilepattern("main.journal").call()
+            File(laptop, "main.beancount").appendText("\n2026-12-20 Laptop\n  a  3\n  b\n")
+            g.add().addFilepattern("main.beancount").call()
             g.commit().setMessage("laptop").setAuthor("t", "t@x").setSign(false).call()
             g.push().setRemote("origin").add("main").call()
         }
         assertEquals(GitSync.PushResult.Rejected, phone.push())
         val r = phone.pull()
         assertTrue(r.toString(), r is PullResult.Merged)
-        val text = File(phoneDir, "main.journal").readText()
+        val text = File(phoneDir, "main.beancount").readText()
         assertTrue(text, text.contains("Phone") && text.contains("Laptop"))
         assertEquals(GitSync.PushResult.Pushed, phone.push())
         assertEquals(0, phone.state().ahead)

@@ -1,0 +1,131 @@
+{
+  "columns": [
+    "id",
+    "account",
+    "position",
+    "lineno"
+  ],
+  "row_count": 10,
+  "rows": [
+    [
+      10,
+      "Assets:Bank:Jago:Main",
+      {
+        "cost": null,
+        "units": {
+          "currency": "IDR",
+          "number": "15000000"
+        }
+      },
+      16
+    ],
+    [
+      10,
+      "Assets:Bank:BCA",
+      {
+        "cost": null,
+        "units": {
+          "currency": "IDR",
+          "number": "20000000"
+        }
+      },
+      17
+    ],
+    [
+      10,
+      "Assets:Ewallet:Gopay",
+      {
+        "cost": null,
+        "units": {
+          "currency": "IDR",
+          "number": "500000"
+        }
+      },
+      18
+    ],
+    [
+      10,
+      "Equity:Opening-Balances",
+      {
+        "cost": null,
+        "units": {
+          "currency": "IDR",
+          "number": "-35500000"
+        }
+      },
+      19
+    ],
+    [
+      11,
+      "Assets:Bank:BCA",
+      {
+        "cost": null,
+        "units": {
+          "currency": "IDR",
+          "number": "12500000"
+        }
+      },
+      22
+    ],
+    [
+      11,
+      "Income:Salary",
+      {
+        "cost": null,
+        "units": {
+          "currency": "IDR",
+          "number": "-12500000"
+        }
+      },
+      23
+    ],
+    [
+      12,
+      "Expenses:Food:Groceries",
+      {
+        "cost": null,
+        "units": {
+          "currency": "IDR",
+          "number": "412000"
+        }
+      },
+      27
+    ],
+    [
+      12,
+      "Assets:Bank:Jago:Main",
+      {
+        "cost": null,
+        "units": {
+          "currency": "IDR",
+          "number": "-412000"
+        }
+      },
+      28
+    ],
+    [
+      13,
+      "Expenses:Food:Eating-Out",
+      {
+        "cost": null,
+        "units": {
+          "currency": "IDR",
+          "number": "38000"
+        }
+      },
+      31
+    ],
+    [
+      13,
+      "Assets:Ewallet:Gopay",
+      {
+        "cost": null,
+        "units": {
+          "currency": "IDR",
+          "number": "-38000"
+        }
+      },
+      32
+    ]
+  ]
+}

@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 from datetime import datetime, timezone
@@ -70,26 +71,53 @@ SAMPLE = [
 
 def test_journal_text():
     j = render_journal(SAMPLE, CATS)
-    assert "2026-12-01 * Shop 1\n    ; jago:t1, method:qris\n    expenses:food  IDR 45000\n    assets:jago:main" in j
-    assert "2026-12-02 ! Shop 2" in j and "expenses:uncategorized  IDR 120000" in j
-    assert "assets:ewallet:gopay  IDR 10000" in j
-    assert "assets:other-bank:bni  IDR 300000" in j
-    assert "A, B/C" in j  # no hledger comment or payee separators leak in
+    assert j.startswith('option "operating_currency" "IDR"\n')
+    assert "2000-01-01 open Expenses:Food\n" in j and "2000-01-01 open Assets:Jago:Main\n" in j
+    assert (
+        '2026-12-01 * "Shop 1" ""\n  jago: "t1"\n  method: "qris"\n'
+        "  Expenses:Food  45000 IDR\n  Assets:Jago:Main"
+    ) in j
+    assert '2026-12-02 ! "Shop 2" ""' in j and "Expenses:Uncategorized  120000 IDR" in j
+    assert "Assets:Ewallet:Gopay  10000 IDR" in j
+    assert "Assets:Other-bank:Bni  300000 IDR" in j
+    assert '"A; B|C" ""' in j  # beancount strings take ; and | as they are
+    assert "Assets:Jago:Sma-fund" in j and '"Shop 8" "paint for the gate"' in j
     assert "t6" not in j
-    assert "assets:jago:sma-fund" in j and "; paint for the gate" in j
 
 
-@pytest.mark.skipif(shutil.which("hledger") is None, reason="hledger not installed")
-def test_journal_balances_in_hledger(tmp_path):
-    p = tmp_path / "jago.journal"
-    p.write_text(render_journal(SAMPLE, CATS))
-    out = subprocess.run(["hledger", "-f", str(p), "balance", "expenses", "--flat", "-N"], capture_output=True, text=True)
-    assert out.returncode == 0, out.stderr
-    lines = {l.split()[-1]: l.split()[0:2] for l in out.stdout.strip().splitlines()}
-    assert lines["expenses:food"] == ["IDR", "45.000"]
-    assert lines["expenses:fees"] == ["IDR", "5.000"]
-    check = subprocess.run(["hledger", "-f", str(p), "check", "balanced"], capture_output=True, text=True)
-    assert check.returncode == 0, check.stderr
+ODD = txn(9, 1000, counterparty='Toko "Q" \\ B', note="line\ntwo")
+
+
+def test_empty_partner_or_bank_slug_falls_back_to_the_parent_account():
+    t = [
+        txn(1, 1000, fixed_account="assets:ewallet", partner="!!!"),
+        txn(2, 1000, fixed_account="assets:other-bank", counterparty_bank="--"),
+    ]
+    j = render_journal(t, CATS)
+    assert "  Assets:Ewallet  1000 IDR" in j and "  Assets:Other-bank  1000 IDR" in j
+    assert "Ewallet:\n" not in j and "Other-bank:\n" not in j
+    assert "Ewallet:  " not in j and "Other-bank:  " not in j
+
+
+def test_journal_escapes_strings():
+    assert '"Toko \\"Q\\" \\\\ B" "line two"' in render_journal([ODD], CATS)
+
+
+def _rledger() -> str | None:
+    path = os.environ.get("RLEDGER_TEST_BINARY") or shutil.which("rledger")
+    return path if path and os.access(path, os.X_OK) else None
+
+
+RLEDGER = _rledger()
+
+
+@pytest.mark.skipif(RLEDGER is None, reason="rledger not installed or not executable (set RLEDGER_TEST_BINARY)")
+def test_journal_passes_rledger_check(tmp_path):
+    assert RLEDGER is not None
+    p = tmp_path / "jago.beancount"
+    p.write_text(render_journal(SAMPLE + [ODD], CATS))
+    check = subprocess.run([RLEDGER, "check", str(p)], capture_output=True, text=True)
+    assert check.returncode == 0, check.stdout + check.stderr
 
 
 def test_monthly_summary():

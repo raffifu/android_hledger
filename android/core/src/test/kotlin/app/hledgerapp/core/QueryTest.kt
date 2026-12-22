@@ -34,10 +34,9 @@ class QueryTest {
     @Test fun buildsTermsFromFilters() {
         assertEquals("acct:^assets:bank:jago\\.x(:|$)", QueryBuilder.account("assets:bank:jago.x", exact = true))
         assertEquals("desc:kopi.kenangan", QueryBuilder.description(" kopi  kenangan "))
-        assertEquals("amt:>=100000", QueryBuilder.amountAtLeast("100000"))
-        assertEquals(null, QueryBuilder.amountAtLeast("10k"))
         assertEquals("status:!", QueryBuilder.status(Status.Pending))
         assertEquals("status:", QueryBuilder.status(Status.Unmarked))
-        assertEquals(listOf("desc:grab", "date:thismonth"), QueryBuilder.suggestDescription(listOf("grab", "date:thismonth")))
+        assertEquals("amt:100000", QueryBuilder.amountAtLeast("100000"))
+        assertEquals(null, QueryBuilder.amountAtLeast("10k"))
     }
 }

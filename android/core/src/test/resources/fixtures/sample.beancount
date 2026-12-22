@@ -1,0 +1,32 @@
+; Fixture journal for the app's tests
+option "operating_currency" "IDR"
+
+2000-01-01 open Assets:Bank:Jago:Main
+2000-01-01 open Assets:Bank:BCA
+2000-01-01 open Assets:Ewallet:Gopay
+2000-01-01 open Assets:Cash
+2000-01-01 open Liabilities:CreditCard:BCA
+2000-01-01 open Equity:Opening-Balances
+2000-01-01 open Income:Salary
+2000-01-01 open Expenses:Food:Eating-Out
+2000-01-01 open Expenses:Food:Groceries
+2000-01-01 open Expenses:Transport:Train
+
+2026-11-30 * "Opening balances"
+  Assets:Bank:Jago:Main     15000000 IDR
+  Assets:Bank:BCA           20000000 IDR
+  Assets:Ewallet:Gopay        500000 IDR
+  Equity:Opening-Balances
+
+2026-12-01 * "Salary"
+  Assets:Bank:BCA           12500000 IDR
+  Income:Salary
+
+2026-12-19 * "Superindo" "weekly shop"
+  shop: "weekly"
+  Expenses:Food:Groceries     412000 IDR
+  Assets:Bank:Jago:Main
+
+2026-12-20 ! "Kopi Kenangan" ""
+  Expenses:Food:Eating-Out     38000 IDR
+  Assets:Ewallet:Gopay

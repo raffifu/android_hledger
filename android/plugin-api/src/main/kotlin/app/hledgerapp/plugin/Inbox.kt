@@ -11,7 +11,7 @@ import java.nio.file.StandardCopyOption
 enum class ItemState {
     /** Waiting for a pick. */
     Waiting,
-    /** The core tried to save it and hledger, or the journal, said no. [InboxItem.message] says why. */
+    /** The core tried to save it and rledger, or the journal, said no. [InboxItem.message] says why. */
     Failed,
     /** An entry typed by hand looks like the same one: Skip or Add anyway. */
     LooksAdded,
@@ -21,7 +21,7 @@ enum class ItemState {
 data class InboxItem(
     val proposal: Proposal,
     val state: ItemState = ItemState.Waiting,
-    /** hledger's message for [ItemState.Failed], or the similar entry for [ItemState.LooksAdded]. */
+    /** rledger's message for [ItemState.Failed], or the similar entry for [ItemState.LooksAdded]. */
     val message: String? = null,
     /** The person pressed Add anyway: don't look for doubles again. */
     val addAnyway: Boolean = false,
@@ -62,7 +62,7 @@ class InboxStore(private val file: File) {
 data class JournalEntry(
     val date: String,
     val description: String,
-    /** Account and amount of each posting, amounts as whole units, signed as hledger shows them. */
+    /** Account and amount of each posting, amounts as whole units, signed as rledger shows them. */
     val postings: List<Pair<String, Long?>>,
     val tags: List<Pair<String, String>>,
 )
@@ -78,7 +78,7 @@ object Doubles {
             if (e.tags.any { it.first == p.pluginId }) return@firstOrNull false
             val d = runCatching { java.time.LocalDate.parse(e.date) }.getOrNull() ?: return@firstOrNull false
             if (kotlin.math.abs(d.toEpochDay() - day.toEpochDay()) > 1) return@firstOrNull false
-            e.postings.any { (acct, amt) -> acct == p.account && amt != null && kotlin.math.abs(amt) == p.amount }
+            e.postings.any { (acct, amt) -> acct.equals(p.account, ignoreCase = true) && amt != null && kotlin.math.abs(amt) == p.amount }
         }
     }
 

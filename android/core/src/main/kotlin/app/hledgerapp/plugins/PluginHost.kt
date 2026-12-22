@@ -6,6 +6,7 @@ import app.hledgerapp.model.AddForm
 import app.hledgerapp.model.AddOutcome
 import app.hledgerapp.model.DateChoice
 import app.hledgerapp.model.LedgerApp
+import app.hledgerapp.model.PLUGIN_COMMODITY
 import app.hledgerapp.model.Load
 import app.hledgerapp.model.TxnKind
 import app.hledgerapp.plugin.Choice
@@ -40,9 +41,9 @@ sealed interface PickOutcome {
 
 /**
  * Runs the plugins and owns the inbox. Only this class turns a proposal into journal text, and it does so through
- * [LedgerApp.add], so every plugin entry gets the strict check, the read-back, the backup and the git push.
+ * [LedgerApp.add], so every plugin entry gets the strict check, the backup and the git push.
  *
- * The journal is the record: a proposal whose id already sits in the journal as `<plugin>:<id>` is written, whatever
+ * The journal is the record: a proposal whose id already sits in the journal as `<plugin>: "<id>"` metadata is written, whatever
  * the inbox or the plugin's server says.
  */
 class PluginHost(
@@ -193,8 +194,8 @@ class PluginHost(
     private suspend fun saveLocked(p: Plugin, item: InboxItem, choice: Choice?): PickOutcome {
         val prop = item.proposal
         val account = choice?.account ?: prop.target ?: return PickOutcome.NeedsAccount
-        val (commodity, style) = app.defaultCommodity()
-        val draft = form(prop, account).draft(LocalDate.now(app.platform.zone), commodity, style)
+        val (_, style) = app.defaultCommodity()
+        val draft = form(prop, account).draft(LocalDate.now(app.platform.zone), PLUGIN_COMMODITY, style)
         return when (val out = app.add(draft)) {
             is AddOutcome.Saved -> {
                 store.remove(prop.key)
@@ -209,16 +210,16 @@ class PluginHost(
         }
     }
 
-    /** The Add screen's form for a proposal, for Other and Edit. The tags ride in the note, so a save there is recognised. */
+    /** The Add screen's form for a proposal, for Other and Edit. The metadata rides in the form, so a save there is recognised. */
     fun form(key: String): AddForm? = store.get(key)?.proposal?.let { form(it, it.target) }
 
     private suspend fun writtenEntries(tag: String): List<JournalEntry> =
-        runCatching { app.engine().transactions("tag:^$tag$").map { entry(it) } }.getOrDefault(emptyList())
+        runCatching { app.engine().withMeta(tag).map { entry(it) } }.getOrDefault(emptyList())
 
     /** Which of the proposal's buttons the written entry booked to, so the plugin's server can learn from it. */
     private fun choiceFrom(p: Proposal, written: List<JournalEntry>): Choice? {
         val e = written.firstOrNull { w -> w.tags.any { it.first == p.pluginId && it.second.trim() == p.id } } ?: return null
-        return p.choices.firstOrNull { c -> e.postings.any { it.first == c.account } }
+        return p.choices.firstOrNull { c -> e.postings.any { it.first.equals(c.account, ignoreCase = true) } }
     }
 
     companion object {
@@ -236,7 +237,8 @@ class PluginHost(
                 description = p.payee,
                 date = if (date == null) DateChoice.Today else DateChoice.Pick,
                 customDate = date,
-                note = p.comment(),
+                note = "",
+                meta = p.meta(),
                 moreOpen = p.askNote,
             )
         }
@@ -251,8 +253,7 @@ class PluginHost(
         )
 
         fun describe(r: AppendResult): String = when (r) {
-            is AppendResult.Rejected -> r.error.message ?: "hledger refused the entry"
-            is AppendResult.Misread -> "hledger read the amount differently:\n" + r.wanted.trimEnd()
+            is AppendResult.Rejected -> r.error.message ?: "rledger refused the entry"
             is AppendResult.JournalBroken -> "The journal has an error from another edit, so adding is paused:\n" + (r.error.message ?: "")
             is AppendResult.Incomplete -> "The entry is incomplete: " + r.problems.joinToString { it.name }
             is AppendResult.NotWritable -> r.message

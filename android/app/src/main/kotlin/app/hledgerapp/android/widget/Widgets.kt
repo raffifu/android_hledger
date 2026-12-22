@@ -4,11 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
+import androidx.glance.GlanceTheme
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
@@ -36,6 +36,8 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.material3.ColorProviders
+import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -49,9 +51,9 @@ import app.hledgerapp.model.TxnKind
 import app.hledgerapp.model.WidgetSnapshot
 import app.hledgerapp.ui.DarkLedger
 import app.hledgerapp.ui.Fmt
-import app.hledgerapp.ui.LedgerColors
 import app.hledgerapp.ui.LightLedger
 import app.hledgerapp.ui.Strings
+import app.hledgerapp.ui.scheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
@@ -66,7 +68,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
-import androidx.glance.color.ColorProvider as DayNight
 import java.time.format.TextStyle as DateTextStyle
 
 /** Intents that open Add. Each has its own data URI, so Android keeps their PendingIntents apart. */
@@ -159,13 +160,18 @@ object WidgetUpdater {
     }
 }
 
-private fun cp(f: (LedgerColors) -> Color): ColorProvider = DayNight(day = f(LightLedger), night = f(DarkLedger))
+/** The app's light and dark palettes as Glance Material 3 colours; the launcher picks day or night. */
+private val WidgetColors = ColorProviders(light = scheme(LightLedger, dark = false), dark = scheme(DarkLedger, dark = true))
+
+@Composable
+private fun Themed(content: @Composable () -> Unit) = GlanceTheme(colors = WidgetColors, content = content)
 
 @Composable
 private fun Pill(text: String, intent: Intent, primary: Boolean, modifier: GlanceModifier = GlanceModifier) {
+    val c = GlanceTheme.colors
     Box(
         modifier = modifier.fillMaxHeight()
-            .background(if (primary) cp { it.primary } else cp { it.primaryContainer })
+            .background(if (primary) c.primary else c.primaryContainer)
             .cornerRadius(20.dp)
             .clickable(actionStartActivity(intent))
             .padding(horizontal = 10.dp),
@@ -173,9 +179,20 @@ private fun Pill(text: String, intent: Intent, primary: Boolean, modifier: Glanc
     ) {
         Text(
             text,
-            style = TextStyle(color = if (primary) cp { it.onPrimary } else cp { it.onPrimaryContainer }, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+            style = TextStyle(color = if (primary) c.onPrimary else c.onPrimaryContainer, fontSize = 14.sp, fontWeight = FontWeight.Medium),
             maxLines = 1,
         )
+    }
+}
+
+/** A recent payee on the summary: a small 8 dp chip that opens Add with it filled in. */
+@Composable
+private fun PayeeChip(text: String, intent: Intent, bg: ColorProvider, fg: ColorProvider) {
+    Box(
+        GlanceModifier.height(32.dp).background(bg).cornerRadius(8.dp).clickable(actionStartActivity(intent)).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = TextStyle(color = fg, fontSize = 13.sp), maxLines = 1)
     }
 }
 
@@ -186,14 +203,14 @@ class QuickAddWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val s = appStrings(context)
         val configured = AndroidSettingsStore(context).load().configured
-        provideContent { QuickAddContent(context, s, configured) }
+        provideContent { Themed { QuickAddContent(context, s, configured) } }
     }
 
     @Composable
     private fun QuickAddContent(context: Context, s: Strings, configured: Boolean) {
         val wide = LocalSize.current.width >= WIDE.width
         Row(
-            modifier = GlanceModifier.fillMaxSize().background(cp { it.s1 }).cornerRadius(24.dp).padding(6.dp),
+            modifier = GlanceModifier.fillMaxSize().background(GlanceTheme.colors.background).cornerRadius(28.dp).padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -203,7 +220,7 @@ class QuickAddWidget : GlanceAppWidget() {
                 Pill("+", AddIntents.add(context, TxnKind.Spending), primary = true, modifier = GlanceModifier.defaultWeight())
             } else {
                 listOf(TxnKind.Spending to s.spending, TxnKind.Income to s.income, TxnKind.Transfer to s.transfer).forEachIndexed { i, (k, label) ->
-                    if (i > 0) Spacer(GlanceModifier.width(6.dp))
+                    if (i > 0) Spacer(GlanceModifier.width(8.dp))
                     Pill(label, AddIntents.add(context, k), primary = i == 0, modifier = GlanceModifier.defaultWeight())
                 }
             }
@@ -217,8 +234,9 @@ class QuickAddWidget : GlanceAppWidget() {
 }
 
 /**
- * Summary, 4×2: this month's spending as hledger reports it, the last entry, entries waiting to sync, a + button and up
- * to 3 recent payees. [showAmounts] false hides the figure until you tap it; that is the "Ledger summary" widget.
+ * Summary, 4×2: this month's spending as the engine reports it, the last entry, entries waiting to sync, a + button and
+ * up to 3 recent payees. [showAmounts] false hides the figure until you tap it; that is the "Ledger summary" widget.
+ * The one with amounts sits on the primary container, so the two look apart on the home screen.
  */
 open class SummaryWidget(private val showAmounts: Boolean) : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -228,72 +246,82 @@ open class SummaryWidget(private val showAmounts: Boolean) : GlanceAppWidget() {
         val peek = !showAmounts && runCatching {
             WidgetStore.peeking(context, GlanceAppWidgetManager(context).getAppWidgetId(id))
         }.getOrDefault(false)
-        provideContent { SummaryContent(context, s, configured, snap, show = showAmounts || peek, canPeek = !showAmounts, peeking = peek) }
+        provideContent { Themed { SummaryContent(context, s, configured, snap, show = showAmounts || peek, canPeek = !showAmounts, peeking = peek) } }
     }
 
     @Composable
     private fun SummaryContent(context: Context, s: Strings, configured: Boolean, snap: WidgetSnapshot?, show: Boolean, canPeek: Boolean, peeking: Boolean) {
-        val small = TextStyle(color = cp { it.fg2 }, fontSize = 12.sp)
+        val c = GlanceTheme.colors
         if (!configured) {
             Box(
-                GlanceModifier.fillMaxSize().background(cp { it.s1 }).cornerRadius(24.dp).padding(14.dp)
+                GlanceModifier.fillMaxSize().background(c.background).cornerRadius(28.dp).padding(16.dp)
                     .clickable(actionStartActivity(AddIntents.open(context))),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(s.setUpLedger, style = TextStyle(color = cp { it.primary }, fontSize = 16.sp, fontWeight = FontWeight.Bold))
+                Text(s.setUpLedger, style = TextStyle(color = c.primary, fontSize = 16.sp, fontWeight = FontWeight.Bold))
             }
         } else {
-            SummaryBody(context, s, snap, show, canPeek, peeking, small)
+            SummaryBody(context, s, snap, show, canPeek, peeking)
         }
     }
 
     @Composable
-    private fun SummaryBody(context: Context, s: Strings, snap: WidgetSnapshot?, show: Boolean, canPeek: Boolean, peeking: Boolean, small: TextStyle) {
-        Column(GlanceModifier.fillMaxSize().background(cp { it.s1 }).cornerRadius(24.dp).padding(14.dp)) {
+    private fun SummaryBody(context: Context, s: Strings, snap: WidgetSnapshot?, show: Boolean, canPeek: Boolean, peeking: Boolean) {
+        val c = GlanceTheme.colors
+        val bg = if (showAmounts) c.primaryContainer else c.background
+        val fg = if (showAmounts) c.onPrimaryContainer else c.onBackground
+        val fg2 = if (showAmounts) c.onPrimaryContainer else c.onSurfaceVariant
+        val small = TextStyle(color = fg2, fontSize = 12.sp)
+        Column(GlanceModifier.fillMaxSize().background(bg).cornerRadius(28.dp).padding(16.dp)) {
             val zone = ZoneId.systemDefault()
             val today = LocalDate.now(zone)
             val month = snap?.month?.let { m -> runCatching { YearMonth.parse(m) }.getOrNull() } ?: YearMonth.now(zone)
-            Text(s.spentIn(month.month.getDisplayName(DateTextStyle.FULL_STANDALONE, s.locale)), style = small)
-            when {
-                snap?.journalError == true -> Text(
-                    s.widgetJournalError,
-                    style = TextStyle(color = cp { it.error }, fontSize = 18.sp, fontWeight = FontWeight.Bold),
-                    modifier = GlanceModifier.clickable(actionStartActivity(AddIntents.open(context))),
-                )
-                else -> {
-                    val figure = snap?.spent
-                    val text = when {
-                        figure == null -> "-"
-                        show -> figure
-                        else -> figure.takeWhile { !it.isDigit() && it != '\u2212' }.trimEnd().let { c -> if (c.isEmpty()) "••••" else "$c ••••" }
+            Row(GlanceModifier.fillMaxWidth()) {
+                Column(GlanceModifier.defaultWeight()) {
+                    Text(s.spentIn(month.month.getDisplayName(DateTextStyle.FULL_STANDALONE, s.locale)), style = TextStyle(color = fg2, fontSize = 13.sp))
+                    when {
+                        snap?.journalError == true -> Text(
+                            s.widgetJournalError,
+                            style = TextStyle(color = c.error, fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                            modifier = GlanceModifier.clickable(actionStartActivity(AddIntents.open(context))),
+                        )
+                        else -> {
+                            val figure = snap?.spent
+                            val text = when {
+                                figure == null -> "-"
+                                show -> figure
+                                else -> figure.takeWhile { !it.isDigit() && it != '−' }.trimEnd().let { c -> if (c.isEmpty()) "••••" else "$c ••••" }
+                            }
+                            val style = TextStyle(color = fg, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            if (canPeek && figure != null) Text(text, style = style, maxLines = 1, modifier = GlanceModifier.clickable(actionRunCallback<PeekAction>()))
+                            else Text(text, style = style, maxLines = 1)
+                        }
                     }
-                    val style = TextStyle(color = cp { it.fg }, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    if (canPeek && figure != null) Text(text, style = style, maxLines = 1, modifier = GlanceModifier.clickable(actionRunCallback<PeekAction>()))
-                    else Text(text, style = style, maxLines = 1)
+                    val asOf = snap?.let { s.asOf(Fmt.time(Instant.ofEpochMilli(it.takenAt), zone, today, s)) }
+                    val peekHint = if (canPeek && snap?.spent != null) (if (peeking) s.tapToHide else s.tapToShow) else null
+                    listOfNotNull(asOf, peekHint).joinToString(" · ").takeIf { it.isNotEmpty() }?.let { Text(it, style = small, maxLines = 1) }
+                }
+                Box(
+                    GlanceModifier.size(48.dp).background(c.primary).cornerRadius(16.dp)
+                        .clickable(actionStartActivity(AddIntents.add(context, TxnKind.Spending))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("+", style = TextStyle(color = c.onPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold))
                 }
             }
-            val asOf = snap?.let { s.asOf(Fmt.time(Instant.ofEpochMilli(it.takenAt), zone, today, s)) }
-            val peekHint = if (canPeek && snap?.spent != null) (if (peeking) s.tapToHide else s.tapToShow) else null
-            listOfNotNull(asOf, peekHint).joinToString(" · ").takeIf { it.isNotEmpty() }?.let { Text(it, style = small, maxLines = 1) }
-            Spacer(GlanceModifier.height(6.dp))
+            Spacer(GlanceModifier.defaultWeight())
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                snap?.payees.orEmpty().take(3).forEachIndexed { i, p ->
+                    if (i > 0) Spacer(GlanceModifier.width(8.dp))
+                    PayeeChip(p, AddIntents.add(context, TxnKind.Spending, payee = p),
+                        bg = if (showAmounts) c.background else c.surfaceVariant, fg = fg)
+                }
+            }
+            Spacer(GlanceModifier.height(8.dp))
             val last = snap?.let { sn -> sn.lastPayee?.let { p -> sn.lastDay()?.let { d -> "$p, " + Fmt.dayLabel(d, today, s) } ?: p } }
                 ?: s.noEntriesYet
             val waiting = snap?.waiting?.takeIf { it > 0 }?.let { s.waitingToSync(it) }
             Text(listOfNotNull(last, waiting).joinToString(" · "), style = small, maxLines = 1)
-            Spacer(GlanceModifier.defaultWeight())
-            Row(GlanceModifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    GlanceModifier.size(36.dp).background(cp { it.primary }).cornerRadius(18.dp)
-                        .clickable(actionStartActivity(AddIntents.add(context, TxnKind.Spending))),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("+", style = TextStyle(color = cp { it.onPrimary }, fontSize = 20.sp, fontWeight = FontWeight.Bold))
-                }
-                snap?.payees.orEmpty().take(3).forEach { p ->
-                    Spacer(GlanceModifier.width(6.dp))
-                    Pill(p, AddIntents.add(context, TxnKind.Spending, payee = p), primary = false)
-                }
-            }
         }
     }
 }

@@ -6,34 +6,34 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// The arm64 hledger binary the flake builds. `nix run .#apk` passes it as -Phledger.binary=...
-// It goes into the APK as lib/arm64-v8a/libhledger.so, so Android unpacks it into the native
+// The arm64 rledger (rustledger) binary the flake builds. `nix run .#apk` passes it as -Prledger.binary=...
+// It goes into the APK as lib/arm64-v8a/librledger.so, so Android unpacks it into the native
 // library folder: the only place an app may run a program from since Android 10.
-val hledgerBinary: String? = providers.gradleProperty("hledger.binary").orNull ?: System.getenv("HLEDGER_ANDROID_BINARY")
-val hledgerSha256: String? = providers.gradleProperty("hledger.sha256").orNull
-val jniOut = layout.buildDirectory.dir("generated/hledger-jni")
+val rledgerBinary: String? = providers.gradleProperty("rledger.binary").orNull ?: System.getenv("RLEDGER_ANDROID_BINARY")
+val rledgerSha256: String? = providers.gradleProperty("rledger.sha256").orNull
+val jniOut = layout.buildDirectory.dir("generated/rledger-jni")
 
-val copyHledger by tasks.registering {
-    description = "Copies the arm64 hledger binary into the APK's native libraries as libhledger.so"
-    inputs.property("binary", hledgerBinary ?: "")
+val copyRledger by tasks.registering {
+    description = "Copies the arm64 rledger binary into the APK's native libraries as librledger.so"
+    inputs.property("binary", rledgerBinary ?: "")
     outputs.dir(jniOut)
     doLast {
-        val src = hledgerBinary?.let(::File)
-            ?: throw GradleException("No hledger binary. Build with `nix run .#apk`, or pass -Phledger.binary=/path/to/aarch64/hledger")
-        if (!src.isFile) throw GradleException("hledger binary not found: $src")
+        val src = rledgerBinary?.let(::File)
+            ?: throw GradleException("No rledger binary. Build with `nix run .#apk`, or pass -Prledger.binary=/path/to/aarch64/rledger")
+        if (!src.isFile) throw GradleException("rledger binary not found: $src")
         val bytes = src.readBytes()
         // ELF, 64-bit, little endian, machine 0xB7 (AArch64)
         val elf = bytes.size > 20 && bytes[0] == 0x7f.toByte() && bytes[1] == 'E'.code.toByte() && bytes[4] == 2.toByte() && bytes[18] == 0xB7.toByte()
         if (!elf) throw GradleException("$src is not an arm64 (aarch64) Linux program")
         val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        if (hledgerSha256 != null && !hledgerSha256.equals(sha, ignoreCase = true)) {
-            throw GradleException("hledger binary SHA-256 is $sha, expected $hledgerSha256")
+        if (rledgerSha256 != null && !rledgerSha256.equals(sha, ignoreCase = true)) {
+            throw GradleException("rledger binary SHA-256 is $sha, expected $rledgerSha256")
         }
         val dir = jniOut.get().dir("arm64-v8a").asFile
         dir.mkdirs()
-        File(dir, "libhledger.so").writeBytes(bytes)
-        File(jniOut.get().asFile, "hledger.sha256").writeText(sha + "\n")
-        logger.lifecycle("hledger: ${src.name}, ${bytes.size / 1024} KiB, sha256 $sha")
+        File(dir, "librledger.so").writeBytes(bytes)
+        File(jniOut.get().asFile, "rledger.sha256").writeText(sha + "\n")
+        logger.lifecycle("rledger: ${src.name}, ${bytes.size / 1024} KiB, sha256 $sha")
     }
 }
 
@@ -67,7 +67,7 @@ android {
     }
     buildFeatures { compose = true }
     packaging {
-        // Unpack native libraries on install, so libhledger.so is a real file hledger can be run from.
+        // Unpack native libraries on install, so librledger.so is a real file rledger can be run from.
         jniLibs.useLegacyPackaging = true
         resources.excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*.kotlin_module", "plugin.properties")
     }
@@ -82,7 +82,7 @@ android {
 
 kotlin { jvmToolchain(17) }
 
-tasks.named("preBuild") { dependsOn(copyHledger) }
+tasks.named("preBuild") { dependsOn(copyRledger) }
 
 dependencies {
     implementation(project(":core"))
@@ -103,6 +103,7 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
     // Home screen widgets
     implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
 }

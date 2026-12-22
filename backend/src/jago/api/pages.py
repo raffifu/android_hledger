@@ -18,10 +18,10 @@ HOME_HTML = _page(
     "Jago Spending Tracker",
     """<h1>Jago Spending Tracker</h1>
 <p>A personal tool that turns Bank Jago transaction emails into entries for an
-<a href="https://hledger.org">hledger</a> journal.</p>
+<a href="https://beancount.github.io">beancount</a> journal.</p>
 <p>It reads only the Gmail messages under the label that a Jago filter applies, in the accounts
 the owner connects, with read-only access. It picks out the amount, date and merchant of each transaction and
-sends them to the owner's hledger app on Android, where the owner picks a category and the
+sends them to the owner's Ledger app on Android, where the owner picks a category and the
 entry is added to their journal.</p>
 <p>It is run by one person for their own spending and is not offered to the public.</p>
 <p><a href="/privacy">Privacy policy</a></p>""",
@@ -41,7 +41,7 @@ counterparty, payment method and pocket) in a database on the owner's Cloudflare
 a copy of each of those emails there, so that they can be read again if the parser changes, and the
 Google sign-in token that lets it read new mail.</p>
 <h2>Who sees it</h2>
-<p>Only the owner and the people the owner invites, through the owner's paired hledger app. The data is
+<p>Only the owner and the people the owner invites, through the owner's paired Ledger app. The data is
 not sold, not shared with anyone else, not used for advertising and not used to train any AI model.</p>
 <h2>Removing access</h2>
 <p>The owner can remove this tool's access at any time from their Google Account's third-party access

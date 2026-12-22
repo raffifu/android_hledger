@@ -1,5 +1,6 @@
 package app.hledgerapp.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,10 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -40,13 +37,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hledgerapp.core.LedgerError
 import app.hledgerapp.core.LocalLedgerEngine
-import app.hledgerapp.core.ProcessHledgerRunner
+import app.hledgerapp.core.ProcessLedgerRunner
 import app.hledgerapp.model.JournalSource
 import app.hledgerapp.model.LedgerApp
 import app.hledgerapp.model.UnpushedEntries
@@ -57,7 +55,7 @@ import java.io.File
 
 private enum class SourceKind { Git, Folder }
 
-/** First run: choose where the journal comes from, pick the main file, and let hledger check it once. */
+/** First run: choose where the journal comes from, pick the main file, and let rledger check it once. */
 @Composable
 fun SetupScreen(app: LedgerApp, onDone: () -> Unit, onCancel: (() -> Unit)?) {
     val s = Ledger.strings
@@ -90,19 +88,17 @@ fun SetupScreen(app: LedgerApp, onDone: () -> Unit, onCancel: (() -> Unit)?) {
     }
 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (onCancel != null) IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, contentDescription = s.close) }
-        Surface(color = c.s2, shape = RoundedCornerShape(14.dp)) {
-            Mono("2026-12-20 Kopi Kenangan\n    expenses:food    Rp45.000\n    assets:gopay", Modifier.padding(14.dp), color = c.fg2, size = 12)
-        }
-        Text(s.setupTitle, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+        if (onCancel != null) BackHeader(s.source, onBack = onCancel)
+        Text(s.setupTitle, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), modifier = Modifier.semantics { heading() })
         Text(s.setupIntro, color = c.fg2)
 
         listOf(SourceKind.Git to (s.useGit to s.useGitSub), SourceKind.Folder to (s.useFolder to s.useFolderSub)).forEach { (k, t) ->
             Surface(
-                color = if (kind == k) c.primaryContainer else c.s1, shape = RoundedCornerShape(16.dp),
+                color = if (kind == k) c.primaryContainer else c.s1, shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(if (kind == k) 2.dp else 1.dp, if (kind == k) c.primary else c.outline),
                 modifier = Modifier.fillMaxWidth().selectable(kind == k, role = Role.RadioButton) { kind = k; root = null; candidates = emptyList(); problem = null },
             ) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
                     RadioButton(selected = kind == k, onClick = null)
                     Spacer(Modifier.width(10.dp))
                     Column {
@@ -114,17 +110,17 @@ fun SetupScreen(app: LedgerApp, onDone: () -> Unit, onCancel: (() -> Unit)?) {
         }
 
         if (kind == SourceKind.Git) {
-            OutlinedTextField(url, { url = it.trim() }, label = { Text(s.repoUrl) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            OutlinedTextField(url, { url = it.trim() }, label = { Text(s.repoUrl) }, singleLine = true, textStyle = Ledger.monoStyle, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth(),
                 placeholder = { Mono("https://github.com/you/ledger.git") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(branch, { branch = it.trim() }, label = { Text(s.branch) }, singleLine = true, modifier = Modifier.weight(1f))
-                OutlinedTextField(user, { user = it.trim() }, label = { Text(s.username) }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(branch, { branch = it.trim() }, label = { Text(s.branch) }, singleLine = true, textStyle = Ledger.monoStyle, shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f))
+                OutlinedTextField(user, { user = it.trim() }, label = { Text(s.username) }, singleLine = true, textStyle = Ledger.monoStyle, shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f))
             }
-            OutlinedTextField(token, { token = it.trim() }, label = { Text(s.token) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            OutlinedTextField(token, { token = it.trim() }, label = { Text(s.token) }, singleLine = true, textStyle = Ledger.monoStyle, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth(),
                 visualTransformation = PasswordVisualTransformation(), supportingText = { Text(s.tokenHint) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
-            PrimaryButton(if (busy) s.cloning else s.clone, busy = busy, enabled = url.startsWith("https://") || url.startsWith("http://"), onClick = {
+            PrimaryButton(if (busy) s.cloning else s.clone, busy = busy, modifier = Modifier.fillMaxWidth(), enabled = url.startsWith("https://") || url.startsWith("http://"), onClick = {
                 busy = true; problem = null
                 scope.launch {
                     try {
@@ -169,7 +165,7 @@ fun SetupScreen(app: LedgerApp, onDone: () -> Unit, onCancel: (() -> Unit)?) {
                     scope.launch {
                         val r = root!!
                         val file = File(r, main!!)
-                        val engine = LocalLedgerEngine(ProcessHledgerRunner(app.platform.hledgerBinary, File(app.platform.filesDir, "hledger").apply { mkdirs() }, { app.platform.zone }), { file })
+                        val engine = LocalLedgerEngine(ProcessLedgerRunner(app.platform.rledgerBinary, File(app.platform.filesDir, "hledger").apply { mkdirs() }, { app.platform.zone }), { file })
                         try {
                             val h = withContext(Dispatchers.IO) { engine.health() }
                             checkError = h.error

@@ -15,7 +15,7 @@ import app.hledgerapp.core.LedgerEngine
 import app.hledgerapp.core.LedgerError
 import app.hledgerapp.core.LocalLedgerEngine
 import app.hledgerapp.core.Period
-import app.hledgerapp.core.ProcessHledgerRunner
+import app.hledgerapp.core.ProcessLedgerRunner
 import app.hledgerapp.core.PullResult
 import app.hledgerapp.core.Transaction
 import kotlinx.coroutines.CoroutineScope
@@ -39,9 +39,9 @@ import java.time.ZonedDateTime
 
 /** What the app needs from the phone. The Android side fills it in; tests use folders on the computer. */
 interface Platform {
-    /** libhledger.so in the app's native library folder. */
-    val hledgerBinary: File
-    /** The app's private storage: the git clone, backups, scratch space for hledger. */
+    /** librledger.so in the app's native library folder. */
+    val rledgerBinary: File
+    /** The app's private storage: the git clone, backups, scratch space for rledger. */
     val filesDir: File
     val zone: ZoneId
     /** True when the app may read and write a shared folder directly (All files access). */
@@ -149,7 +149,7 @@ class LedgerApp(
         val main = mainJournal() ?: throw LedgerError.Failed("no journal chosen yet")
         val key = main.absolutePath
         engineFor?.let { (k, e) -> if (k == key) return e }
-        val e = LocalLedgerEngine(ProcessHledgerRunner(platform.hledgerBinary, workDir, { platform.zone }), { main })
+        val e = LocalLedgerEngine(ProcessLedgerRunner(platform.rledgerBinary, workDir, { platform.zone }), { main })
         engineFor = key to e
         return e
     }
@@ -178,20 +178,31 @@ class LedgerApp(
         g.cloneFrom(url.trim(), branch.trim().ifBlank { null })
     }
 
-    /** Journal-looking files in the chosen place, for picking the main file during setup. With none, creates an empty main.journal. */
+    /** True when the chosen place has no main journal yet, or an empty one: the setup wizard may run. */
+    fun setupNeeded(): Boolean = mainJournal()?.let(SetupWriter::needed) ?: false
+
+    /** Writes the starter journal from the wizard (see [SetupWriter.create]); in git mode also commits and pushes. */
+    suspend fun createStarter(draft: SetupDraft): SetupResult = withContext(Dispatchers.IO) {
+        writeLock.withLock {
+            val s = settings.value
+            SetupWriter.create(draft, LocalDate.now(platform.zone), root(s) ?: throw LedgerError.Failed("no journal chosen yet"), s.mainFile, engine(), git())
+        }.also { if (it is SetupResult.Created) refresh(pull = false, force = true) }
+    }
+
+    /** Journal-looking files in the chosen place, for picking the main file during setup. With none, creates an empty main.beancount. */
     fun journalCandidates(root: File): List<String> =
-        findJournals(root).ifEmpty { runCatching { File(root, "main.journal").createNewFile() }; findJournals(root) }
+        findJournals(root).ifEmpty { runCatching { File(root, "main.beancount").createNewFile() }; findJournals(root) }
 
     private fun findJournals(root: File): List<String> =
         root.walkTopDown().maxDepth(3).onEnter { it.name != ".git" }
-            .filter { it.isFile && (it.extension in setOf("journal", "hledger", "j", "ledger")) && !it.name.startsWith(".") }
+            .filter { it.isFile && (it.extension in setOf("beancount", "bean")) && !it.name.startsWith(".") }
             .map { it.relativeTo(root).path }
-            .sortedWith(compareBy({ it != "main.journal" }, { it.count { c -> c == '/' } }, { it }))
+            .sortedWith(compareBy({ it != "main.beancount" }, { it.count { c -> c == '/' } }, { it }))
             .toList()
 
     /**
-     * Pulls when online (git), then has hledger read and check the journal. hledger's answers stay cached
-     * while no journal file changed, so coming back to the app runs hledger only when something did.
+     * Pulls when online (git), then has rledger read and check the journal. rledger's answers stay cached
+     * while no journal file changed, so coming back to the app runs rledger only when something did.
      * [force] reads everything again anyway, for the Check now and Retry buttons.
      */
     suspend fun refresh(pull: Boolean = true, force: Boolean = false) {
@@ -251,23 +262,22 @@ class LedgerApp(
         }
     }
 
-    /** The commodity most entries use, with the journal's style, for the add form's amount. */
+    /**
+     * The main currency, from `option "operating_currency"` in the main file (IDR when there is none), and how
+     * numbers are typed in the app's language, for the add form's amount.
+     */
+    // shortcut: only the main file is read for the option, not its includes; fine while the wizard writes it there.
     fun defaultCommodity(): Pair<String, AmountStyle> {
-        val counts = HashMap<String, Int>()
-        val styles = HashMap<String, AmountStyle>()
-        for (t in recent.value.take(300)) for (p in t.postings) for (a in p.amounts) {
-            counts[a.commodity] = (counts[a.commodity] ?: 0) + 1
-            styles.putIfAbsent(a.commodity, a.style)
-        }
-        val c = counts.maxByOrNull { it.value }?.key ?: return "Rp" to AmountStyle.RUPIAH
-        return c to (styles[c] ?: AmountStyle.RUPIAH)
+        val text = mainJournal()?.let { runCatching { it.readText() }.getOrNull() }.orEmpty()
+        val code = Regex("""^option\s+"operating_currency"\s+"([^"]+)"""", RegexOption.MULTILINE).find(text)?.groupValues?.get(1)
+        return (code ?: "IDR") to AmountStyle.of(java.util.Locale.getDefault())
     }
 
     fun typeOf(account: String): AccountType? = Accounts.typeOf(account, accounts.value)
 
     /**
-     * Saves a new entry: pull first when possible, then append with hledger's strict check, then commit and
-     * push (git). The entry is never written when hledger refuses it.
+     * Saves a new entry: pull first when possible, then append with rledger's strict check, then commit and
+     * push (git). The entry is never written when rledger refuses it.
      */
     suspend fun add(draft: EntryDraft): AddOutcome = withContext(Dispatchers.IO) {
         val s = settings.value
@@ -278,7 +288,7 @@ class LedgerApp(
         var result = writeLock.withLock { appender.append(draft, target) }
         if (result is AppendResult.ChangedMeanwhile) result = writeLock.withLock { appender.append(draft, target) }
         if (result !is AppendResult.Saved) return@withContext AddOutcome.NotSaved(result)
-        val (pushed, pushProblem) = commitAndPush(g, target, "Add ${draft.date} ${draft.description.ifBlank { "entry" }}".trim())
+        val (pushed, pushProblem) = commitAndPush(g, target, "Add ${draft.date} ${draft.payee.ifBlank { draft.narration.ifBlank { "entry" } }}".trim())
         _saved.tryEmit(draft.date)
         scope.launch { refresh(pull = false) }
         AddOutcome.Saved(result.text, target.name, pushed, pushProblem)
@@ -314,7 +324,7 @@ class LedgerApp(
     }
 
     /**
-     * Adds `account` lines for accounts the journal doesn't declare yet, where new entries go, through hledger's
+     * Adds `account` lines for accounts the journal doesn't declare yet, where new entries go, through rledger's
      * strict check, then commits and pushes like an entry. For plugins whose account map names a new account.
      */
     suspend fun declareAccounts(names: List<String>): AddOutcome = withContext(Dispatchers.IO) {
@@ -331,11 +341,11 @@ class LedgerApp(
         AddOutcome.Saved(result.text, target.name, pushed, pushProblem)
     }
 
-    /** How many entries hledger finds dated today on the journal as it is on the phone. The date is written out, not
+    /** How many entries rledger finds dated today on the journal as it is on the phone. The date is written out, not
      *  date:today, so a cached answer from yesterday can never be reused. */
     suspend fun todayCount(): Int = engine().transactions("date:" + LocalDate.now(platform.zone)).size
 
-    /** What the home screen widgets show, from what the app last read. hledger gives the month's spending. */
+    /** What the home screen widgets show, from what the app last read. rledger gives the month's spending. */
     suspend fun snapshot(now: ZonedDateTime = ZonedDateTime.now(platform.zone)): WidgetSnapshot {
         if (!settings.value.configured) return WidgetSnapshot.notSetUp(now)
         val broken = health.value.valueOrLast()?.error != null
@@ -376,7 +386,7 @@ object Accounts {
         "expenses" to AccountType.Expense, "expense" to AccountType.Expense,
     )
 
-    /** hledger's declared type when we have it, else the usual top-level names. */
+    /** rledger's declared type when we have it, else the usual top-level names. */
     fun typeOf(account: String, known: List<AccountInfo>): AccountType? {
         known.firstOrNull { it.name == account }?.type?.let { return it.group }
         var a = account

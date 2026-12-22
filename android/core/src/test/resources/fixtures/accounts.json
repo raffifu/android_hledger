@@ -1,0 +1,38 @@
+{
+  "columns": [
+    "account"
+  ],
+  "row_count": 10,
+  "rows": [
+    [
+      "Assets:Bank:BCA"
+    ],
+    [
+      "Assets:Bank:Jago:Main"
+    ],
+    [
+      "Assets:Cash"
+    ],
+    [
+      "Assets:Ewallet:Gopay"
+    ],
+    [
+      "Equity:Opening-Balances"
+    ],
+    [
+      "Expenses:Food:Eating-Out"
+    ],
+    [
+      "Expenses:Food:Groceries"
+    ],
+    [
+      "Expenses:Transport:Train"
+    ],
+    [
+      "Income:Salary"
+    ],
+    [
+      "Liabilities:CreditCard:BCA"
+    ]
+  ]
+}

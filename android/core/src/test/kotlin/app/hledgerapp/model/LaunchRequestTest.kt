@@ -1,15 +1,13 @@
 package app.hledgerapp.model
 
-import app.hledgerapp.core.HledgerJson
-import app.hledgerapp.core.HledgerText
+import app.hledgerapp.core.Recorded
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LaunchRequestTest {
-    private fun fixture(name: String) = javaClass.getResource("/fixtures/$name")!!.readText()
-    private val recent get() = HledgerJson.transactions(fixture("print.json")).asReversed()
-    private val known get() = HledgerText.accounts(fixture("accounts-types.txt"))
+    private val recent get() = Recorded.transactions
+    private val known get() = Recorded.accounts
 
     @Test fun onlyTheAddActionCounts() {
         assertNull(LaunchRequest.parse("android.intent.action.MAIN", "Spending", null))
@@ -26,8 +24,8 @@ class LaunchRequestTest {
     @Test fun aKnownPayeeFillsLastTimesAccountsButNotTheAmount() {
         val f = LaunchRequest(TxnKind.Spending, "superindo").form(recent, known)
         assertEquals(TxnKind.Spending, f.kind)
-        assertEquals("expenses:food:groceries", f.category)
-        assertEquals("assets:bank:jago:main", f.account)
+        assertEquals("Expenses:Food:Groceries", f.category)
+        assertEquals("Assets:Bank:Jago:Main", f.account)
         assertEquals("Superindo", f.description)
         assertEquals("", f.amount)
     }

@@ -28,6 +28,7 @@ import app.hledgerapp.android.MainActivity
 import app.hledgerapp.android.appStrings
 import app.hledgerapp.core.AmountStyle
 import app.hledgerapp.model.LedgerApp
+import app.hledgerapp.model.PLUGIN_COMMODITY
 import app.hledgerapp.plugin.Choice
 import app.hledgerapp.plugin.InboxItem
 import app.hledgerapp.plugin.InboxStore
@@ -146,7 +147,7 @@ object PluginWork {
         WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, req)
     }
 
-    /** A notification button: saving runs hledger twice and pushes to git, longer than a receiver may take. */
+    /** A notification button: saving runs rledger twice and pushes to git, longer than a receiver may take. */
     fun pick(context: Context, key: String, choice: Choice?, action: String) {
         val req = OneTimeWorkRequestBuilder<PickWorker>()
             .setInputData(workDataOf(
@@ -193,7 +194,7 @@ class PickWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 app.plugins.pick(key, choice)
             }
         }
-        // A failed save stays in the inbox with hledger's message, and its notification says so.
+        // A failed save stays in the inbox with rledger's message, and its notification says so.
         return Result.success()
     }
 
@@ -247,8 +248,8 @@ object ProposalNotifications {
         val now = items.map { it.proposal.key }.toSet()
         for (gone in before - now) nm.cancel(id(gone))
         if (nm.areNotificationsEnabled()) {
-            val (commodity, style) = ledger.defaultCommodity()
-            for (item in items) runCatching { nm.notify(id(item.proposal.key), build(context, item, commodity, style)) }
+            val style = ledger.defaultCommodity().second
+            for (item in items) runCatching { nm.notify(id(item.proposal.key), build(context, item, PLUGIN_COMMODITY, style)) }
         }
         prefs.edit().putStringSet("shown", now).apply()
     }
