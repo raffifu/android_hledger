@@ -11,10 +11,13 @@ import app.hledgerapp.core.Status
 import app.hledgerapp.core.Transaction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -63,6 +66,8 @@ class AccountsModel(private val app: LedgerApp, private val scope: CoroutineScop
     }
 }
 
+const val SEARCH_DELAY_MS = 400L
+
 class TransactionsModel(private val app: LedgerApp, private val scope: CoroutineScope, initial: String = "") {
     /** What's in the search box. */
     val draft = MutableStateFlow(initial)
@@ -78,6 +83,13 @@ class TransactionsModel(private val app: LedgerApp, private val scope: Coroutine
 
     init {
         scope.launch { app.revision.filter { it > 0 }.collect { run(query.value, keepDraft = true) } }
+        // Search as you type: collectLatest drops a pending run when the next keystroke arrives.
+        scope.launch {
+            draft.drop(1).collectLatest { q ->
+                delay(SEARCH_DELAY_MS)
+                if (q != query.value) run(q, keepDraft = true)
+            }
+        }
     }
 
     fun submit() = run(draft.value)
@@ -141,6 +153,15 @@ class RegisterModel(private val app: LedgerApp, private val scope: CoroutineScop
     private val _rows = MutableStateFlow<Load<List<RegisterRow>>>(Load.Idle)
     val rows: StateFlow<Load<List<RegisterRow>>> = _rows.asStateFlow()
     private var job: Job? = null
+
+    init {
+        scope.launch {
+            search.drop(1).collectLatest {
+                delay(SEARCH_DELAY_MS)
+                load()
+            }
+        }
+    }
 
     fun load() {
         job?.cancel()
