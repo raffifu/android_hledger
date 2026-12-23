@@ -65,7 +65,7 @@ SAMPLE = [
     txn(5, 10000, method=Method.TOPUP, is_internal=True, fixed_account="assets:ewallet", partner="GoPay", counterparty=None),
     txn(6, 99000, status=Status.IGNORED),
     txn(7, 300000, method=Method.TRANSFER, is_internal=True, fixed_account="assets:other-bank", counterparty_bank="BNI"),
-    txn(8, 75000, category_id="home", pocket="SMA Fund", note="paint for the gate"),
+    txn(8, 75000, category_id="home", pocket="SMA Fund", note="paint for the gate", source_account="100000005678"),
 ]
 
 
@@ -82,6 +82,8 @@ def test_journal_text():
     assert "Assets:Other-bank:Bni  300000 IDR" in j
     assert '"A; B|C" ""' in j  # beancount strings take ; and | as they are
     assert "Assets:Jago:Sma-fund" in j and '"Shop 8" "paint for the gate"' in j
+    assert '  jago: "t8"\n  method: "qris"\n  source: "100000005678"\n' in j
+    assert j.count("source:") == 1  # only entries that know their pocket number
     assert "t6" not in j
 
 

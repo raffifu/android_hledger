@@ -21,6 +21,8 @@ data class JagoTxn(
     val name: String,
     @SerialName("counterparty_bank") val counterpartyBank: String? = null,
     val pocket: String? = null,
+    /** The owner's own Jago pocket number, digits only, as the mail's From (or To, for money in) row showed it. */
+    @SerialName("source_account") val sourceAccount: String? = null,
     @SerialName("is_internal") val isInternal: Boolean = false,
     @SerialName("fixed_account") val fixedAccount: String? = null,
     @SerialName("category_id") val categoryId: String? = null,

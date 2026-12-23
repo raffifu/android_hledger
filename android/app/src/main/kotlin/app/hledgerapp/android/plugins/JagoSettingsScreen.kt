@@ -88,6 +88,7 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var invite by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<Pair<String, (String) -> Unit>?>(null) }
+    var naming by remember { mutableStateOf<String?>(null) }
     val today = LocalDate.now(ui.zone)
 
     fun work(f: suspend () -> Unit) {
@@ -161,9 +162,34 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
                 }
             }
 
+            // Pocket names: Jago's newer QRIS mails show only the pocket number, so each number gets a readable name here.
+            if (cfg.knownPocketNumbers.isNotEmpty()) {
+                Surface(color = c.s1, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(vertical = 4.dp)) {
+                        Text(s.pocketNames.uppercase(s.locale), color = c.primary, style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.5.sp),
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).semantics { heading() })
+                        Text(s.pocketNamesSub, color = c.fg2, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 6.dp))
+                        for (number in cfg.knownPocketNumbers) {
+                            val named = JagoMapper.numberName(number, cfg)
+                            HorizontalDivider(color = c.s2)
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { naming = number }.padding(horizontal = 16.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(named ?: s.noPocketName, color = if (named == null) c.pending else c.fg, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                                    Mono(number, color = c.fg2, size = 12)
+                                }
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = c.fg2)
+                            }
+                        }
+                    }
+                }
+            }
+
             // The account map: every pocket, category and fixed account, and whether the journal declares it.
             val rows = buildList {
-                for (pocket in cfg.knownPockets.ifEmpty { listOf("Main") }) {
+                for (pocket in JagoMapper.pocketList(cfg)) {
                     add(Triple(s.pockets, pocket, JagoMapper.pocketAccount(pocket, cfg, names)) to { a: String -> plugin.update(storage) { it.copy(pockets = it.pockets + (pocket to a)) } })
                 }
                 for (cat in cfg.knownCategories.filter { !it.archived }.sortedBy { it.sortOrder }) {
@@ -239,6 +265,33 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
     picking?.let { (current, set) ->
         AccountPicker(current, names, onPick = { a -> set(a); picking = null }, onDismiss = { picking = null })
     }
+    naming?.let { number ->
+        PocketNameDialog(number, cfg.pocketAliases[number] ?: cfg.seenPocketNames[number] ?: "", onSave = { name ->
+            plugin.update(storage) { it.copy(pocketAliases = if (name.isBlank()) it.pocketAliases - number else it.pocketAliases + (number to name.trim())) }
+            naming = null; rev++
+            // Entries still in the inbox pick up the new name on the next check.
+            work { host.syncAll() }
+        }, onDismiss = { naming = null })
+    }
+}
+
+/** Names one pocket number. An empty name goes back to the name Jago prints, or the bare number. */
+@Composable
+private fun PocketNameDialog(number: String, current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    val s = Ledger.strings
+    var text by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(s.namePocket) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Mono(number, size = 13)
+                OutlinedTextField(text, { text = it.take(40) }, label = { Text(s.pocketName) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(text) }) { Text(s.save) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(s.cancel) } },
+    )
 }
 
 @Composable

@@ -75,19 +75,24 @@ class JagoPlugin(
             return SyncResult(problem = (e as? JagoHttpError)?.let { if (it.status == 401) "This phone isn't paired any more. Pair it again." else it.message } ?: "Couldn't reach the Jago Worker")
         }
         val accounts = ctx.accounts()
+        // Learn pocket number -> printed name first, so a bare-number QRIS mail in the same batch finds its pocket.
+        val seen = JagoMapper.learnPocketNames(q.items, cfg)
+        val mapCfg = cfg.copy(seenPocketNames = seen)
         val proposals = ArrayList<Proposal>()
         val resolved = ArrayList<String>()
         for (t in q.items) {
-            val p = JagoMapper.proposal(t, cfg, q.categories, accounts)
+            val p = JagoMapper.proposal(t, mapCfg, q.categories, accounts)
             if (p == null) resolved += t.id else proposals += p
         }
         cfg = config(s)
-        saveConfig(s, cfg.copy(
+        val learnt = cfg.copy(seenPocketNames = cfg.seenPocketNames + seen)
+        saveConfig(s, learnt.copy(
             since = q.now,
             lastSync = now(),
             lastFullSync = if (full) now() else cfg.lastFullSync,
             knownCategories = q.categories,
-            knownPockets = (cfg.knownPockets + q.items.map { it.pocket?.takeIf(String::isNotBlank) ?: "Main" }).distinct().sorted(),
+            knownPockets = (cfg.knownPockets + q.items.map { JagoMapper.pocketName(it, learnt) }).distinct().sorted(),
+            knownPocketNumbers = (cfg.knownPocketNumbers + q.items.mapNotNull { it.sourceAccount?.takeIf(String::isNotBlank) }).distinct().sorted(),
             knownFixed = (cfg.knownFixed + q.items.mapNotNull { it.fixedAccount } + q.items.filter { it.direction == "in" && it.fixedAccount == null }.map { "income:transfers" }).distinct().sorted(),
             pending = stillPending,
         ))

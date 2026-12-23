@@ -24,7 +24,7 @@ def parse_iso(s: str | None) -> datetime | None:
 
 _TXN_COLUMNS = (
     "id, ledger_id, source_message_id, method, direction, amount_idr, occurred_at, status, is_internal, "
-    "counterparty, counterparty_bank, account_last4, pocket, partner, fixed_account, category_id, "
+    "counterparty, counterparty_bank, account_last4, pocket, source_account, partner, fixed_account, category_id, "
     "categorized_by, categorized_at, note, version, written_at, updated_at"
 )
 
@@ -44,6 +44,7 @@ def _txn(row: dict[str, Any]) -> Transaction:
         counterparty_bank=row["counterparty_bank"],
         account_last4=row["account_last4"],
         pocket=row["pocket"],
+        source_account=row.get("source_account"),
         partner=row["partner"],
         fixed_account=row["fixed_account"],
         category_id=row["category_id"],
@@ -298,11 +299,11 @@ class Repository:
     async def insert_transaction(self, t: Transaction, now: datetime) -> bool:
         changed = await self.db.execute(
             f"INSERT OR IGNORE INTO transactions ({_TXN_COLUMNS}, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 t.id, t.ledger_id, t.source_message_id, t.method.value, t.direction.value, t.amount_idr,
                 iso(t.occurred_at), t.status.value, int(t.is_internal), t.counterparty, t.counterparty_bank,
-                t.account_last4, t.pocket, t.partner, t.fixed_account, t.category_id, t.categorized_by,
+                t.account_last4, t.pocket, t.source_account, t.partner, t.fixed_account, t.category_id, t.categorized_by,
                 iso(t.categorized_at), t.note, t.version, iso(t.written_at), iso(now), iso(now),
             ),
         )  # fmt: skip

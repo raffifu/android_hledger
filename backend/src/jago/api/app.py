@@ -39,6 +39,7 @@ class TransactionOut(BaseModel):
     counterparty_bank: str | None
     account_last4: str | None
     pocket: str | None
+    source_account: str | None
     is_internal: bool
     is_spending: bool
     fixed_account: str | None
@@ -55,7 +56,7 @@ class TransactionOut(BaseModel):
         return TransactionOut(
             id=t.id, method=t.method.value, direction=t.direction.value, amount_idr=t.amount_idr,
             occurred_at=t.occurred_at, name=t.display_name, counterparty_bank=t.counterparty_bank,
-            account_last4=t.account_last4, pocket=t.pocket, is_internal=t.is_internal, is_spending=t.is_spending,
+            account_last4=t.account_last4, pocket=t.pocket, source_account=t.source_account, is_internal=t.is_internal, is_spending=t.is_spending,
             fixed_account=t.fixed_account, category_id=t.category_id, categorized_by=t.categorized_by,
             note=t.note, status=t.status.value, version=t.version, written_at=t.written_at, updated_at=t.updated_at,
         )  # fmt: skip

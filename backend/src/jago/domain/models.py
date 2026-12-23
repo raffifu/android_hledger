@@ -59,7 +59,10 @@ DEFAULT_CATEGORIES: list[tuple[str, str, str]] = [
 
 @dataclass(frozen=True)
 class ParsedTransaction:
-    """What the parser pulls out of one Jago mail. Holds no full account numbers."""
+    """What the parser pulls out of one Jago mail.
+
+    The only full account number it holds is ``source_account``, the owner's own pocket.
+    """
 
     method: Method
     direction: Direction
@@ -70,6 +73,8 @@ class ParsedTransaction:
     account_last4: str | None = None  # last 4 digits of the other side's account, if shown
     pocket: str | None = None  # the user's own Jago pocket, e.g. "Main" or "SMA"
     own_account_last4: str | None = None
+    # The owner's own Jago pocket number the money left (or reached, for money in), digits only.
+    source_account: str | None = None
     partner: str | None = None  # GoPay, Tokopedia, ...
     merchant_location: str | None = None
     charity_category: str | None = None
@@ -95,6 +100,7 @@ class Transaction:
     counterparty_bank: str | None = None
     account_last4: str | None = None
     pocket: str | None = None
+    source_account: str | None = None  # the owner's own Jago pocket number, digits only
     partner: str | None = None
     category_id: str | None = None
     categorized_by: str | None = None

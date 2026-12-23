@@ -91,6 +91,29 @@ def main() -> None:
         "qris-0001",
     )
     mail(
+        "qris_named",
+        "You have made a payment to KEDAI CONTOH &amp; DIMSUM💸",
+        HEAD
+        + greeting("Thank you for trusting Jago! You have made a payment, and here are the details:")
+        + table(
+            [
+                ("From", "SDC • 100000005678"),
+                ("To", "KEDAI CONTOH &amp; DIMSUM 9360000000000000002"),
+                ("Amount", "Rp 55.500"),
+                ("Transaction Date", "04 January 2026, 18:33 WIB"),
+                ("Transaction Status", "Successful"),
+                ("Acquirer Name", "Bank Contoh"),
+                ("Merchant Location", "Jakarta"),
+                ("Terminal ID", "00000002"),
+                ("Customer PAN", "9360000000000005678"),
+                ("Tip Amount", "Rp 0"),
+            ]
+        )
+        + FOOT,
+        "Sun, 04 Jan 2026 11:33:49 +0000",
+        "qris-0002",
+    )
+    mail(
         "transfer_external",
         "You have made a transfer💸",
         HEAD

@@ -351,6 +351,7 @@ class IngestService:
             counterparty_bank=parsed.counterparty_bank,
             account_last4=parsed.account_last4,
             pocket=parsed.pocket,
+            source_account=parsed.source_account,
             partner=parsed.partner,
             fixed_account=c.fixed_account,
         )

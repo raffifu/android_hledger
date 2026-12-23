@@ -74,6 +74,7 @@ def render_entry(txn: Transaction, category_accounts: Mapping[str, str]) -> str:
         f"{date} {mark} {_string(txn.display_name)} {_string(txn.note)}",
         f"  jago: {_string(txn.id)}",
         f"  method: {_string(txn.method.value)}",
+        *([f"  source: {_string(txn.source_account)}"] if txn.source_account else []),
         f"  {first}  {txn.amount_idr} IDR",
         f"  {second}",
     ])
