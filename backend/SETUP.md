@@ -44,8 +44,14 @@ before `cd backend`.)
 uv run pywrangler d1 migrations apply jago --remote
 ```
 
-It applies what's missing (0003, the table of Gmail accounts, and 0004, the source pocket
-number of each transaction) and skips the rest.
+It applies what's missing and skips the rest: 0003 (the table of Gmail accounts), 0004
+(the source pocket number of each transaction) and 0005 (per-person sign-in).
+
+0005 signs out every phone paired with a code, so after deploying each person signs in
+once with Google (step 9). Your ledger and its history stay yours: at your first sign-in
+the Worker matches your email with the owner who paired before, and takes that over.
+Someone else who signs in gets a new ledger of their own, and their mailbox moves to it
+from that moment; what is already in your ledger stays there.
 
 ## 4. Google client secret
 
@@ -60,19 +66,30 @@ Each command asks for the value; paste it and press Enter.
 uv run pywrangler secret put GOOGLE_CLIENT_SECRET   # from step 4
 openssl rand -hex 32                               # copy this into your password manager first
 uv run pywrangler secret put ADMIN_TOKEN            # paste that same value
-uv run pywrangler secret put OWNER_EMAILS           # you@gmail.com,partner@gmail.com
-uv run pywrangler secret put OWNER_NAMES            # BUDI SANTOSO,SITI AMINAH
-uv run pywrangler secret put OWNER_ACCOUNT_LAST4    # optional: 1234,5678
+uv run pywrangler secret put ALLOWED_EMAILS         # you@gmail.com,partner@gmail.com
+uv run pywrangler secret put OWNER_NAMES            # you@gmail.com=BUDI SANTOSO,partner@gmail.com=SITI AMINAH
+uv run pywrangler secret put OWNER_ACCOUNT_LAST4    # optional: you@gmail.com=1234
 ```
 
-- `OWNER_EMAILS`: every Gmail address whose Jago mails should be read, comma separated.
-  Only these can be connected.
-- `OWNER_NAMES`: each account holder's name exactly as Jago prints it in the mails,
-  comma separated. Transfers to these names count as moves between your own accounts.
+- `ALLOWED_EMAILS`: the Google accounts that may sign in, comma separated. Each must be
+  the account that gets that person's Jago mails. If you set `OWNER_EMAILS` before, it is
+  still read while `ALLOWED_EMAILS` isn't set.
+- `OWNER_NAMES`: each account holder's name exactly as Jago prints it in the mails.
+  Written `email=NAME`, a name counts only in that person's ledger: a transfer to it is a
+  move between their own accounts. A plain name counts for everyone, as before.
 - `OWNER_ACCOUNT_LAST4`: last 4 digits of your accounts at other banks, if transfers to
-  them should count as internal too. If you don't need it, skip it.
+  them should count as internal too, in the same `email=1234` form. If you don't need
+  it, skip it.
 
-## 6. Deploy
+## 6. Google sign-in address
+
+In the Google Cloud console, project `jago-spending-tracker`: Google Auth Platform >
+Clients > **Jago Worker** > Authorized redirect URIs > add
+`https://jago-spending-tracker.raffifebriandikau.workers.dev/auth/google/callback` and
+save. Then Data access > add the scopes `openid` and `.../auth/userinfo.email` beside
+Gmail read-only, and save.
+
+## 7. Deploy
 
 ```sh
 uv run pywrangler deploy
@@ -81,27 +98,14 @@ uv run pywrangler deploy
 Check it: `https://jago-spending-tracker.raffifebriandikau.workers.dev/` shows the
 home page, and `/health` answers `{"status":"ok"}`.
 
-## 7. A Gmail label for Jago's mails, in each account
+## 8. A Gmail label for Jago's mails, in each account
 
 In each Gmail account you'll connect: search `from:noreply@jago.com`, then
 Show search options > **Create filter** > **Apply the label** > new label `Jago` >
 tick "Also apply filter to matching conversations" > Create filter. The Worker reads
 only that label.
 
-## 8. Connect each Gmail account
-
-Open, in a browser on any device:
-
-```
-https://jago-spending-tracker.raffifebriandikau.workers.dev/setup/google/start?token=<ADMIN_TOKEN>
-```
-
-Pick the account, go past "Google hasn't verified this app" (Advanced > Go to Jago
-Spending Tracker), and allow read-only Gmail access. The page then lists the connected
-accounts. Repeat for each other account in `OWNER_EMAILS`. The last 3 days of Jago
-mail come in over the next few minutes.
-
-## 9. The phone
+## 9. Each phone
 
 1. Install **ntfy** from F-Droid. In Android's settings, set its battery use to
    Unrestricted. You don't need an ntfy account.
@@ -110,13 +114,17 @@ mail come in over the next few minutes.
    `app-release.apk`.
 3. In the app: Settings > Plugins > **Jago**. Turn it on and enter
    `https://jago-spending-tracker.raffifebriandikau.workers.dev`.
-4. On your computer, open `https://jago-spending-tracker.raffifebriandikau.workers.dev/setup/pair?token=<ADMIN_TOKEN>`.
-   Enter the code it shows in the plugin's Pair box within 15 minutes.
+4. Press **Sign in with Google**. A browser tab opens; pick the Google account that gets
+   your Jago mails, go past "Google hasn't verified this app" (Advanced > Go to Jago
+   Spending Tracker), and allow read-only Gmail access. The browser comes back to the
+   app, signed in. This also connects that Gmail: the last 3 days of Jago mail come in
+   over the next few minutes.
 5. Press **Turn on instant alerts** and pick ntfy.
 6. Check the account map, and press **Declare missing accounts** if it lists any.
 
-Family members: the plugin's **Invite** makes a code that their phone enters in the
-same Pair box (it works once within 48 hours).
+Someone else who uses Jago does the same on their own phone, with their own Google
+account from `ALLOWED_EMAILS`. They get a ledger of their own and see only their own
+transactions.
 
 ## 10. Test it
 

@@ -38,6 +38,23 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- The end of the Jago plugin's Google sign-in: the Worker sends the browser to
+             app.hledgerapp://jago-auth?code=...&state=... It only hands the values to MainActivity;
+             the plugin accepts them only for the sign-in this phone started (state + PKCE). -->
+        <activity
+            android:name=".android.plugins.JagoAuthActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="app.hledgerapp" android:host="jago-auth" />
+            </intent-filter>
+        </activity>
+
         <!-- Home screen widgets (Jetpack Glance) -->
         <receiver
             android:name=".android.widget.QuickAddReceiver"

@@ -7,9 +7,14 @@ which asks for a category in a notification and writes the entry into your beanc
 journal, through rustledger's check. The journal on your phone is the record of
 money; D1 only keeps each transaction until the phone says it's written.
 
+Each person signs in on their phone with their own Google account, which also connects
+their own Gmail. Each person gets a ledger of their own: their phone sees only the
+transactions from their own mailbox, and only the Google accounts in `ALLOWED_EMAILS`
+can sign in.
+
 ```
 Gmail (Jago label) ──watch──▶ Pub/Sub ──push──▶ Cloudflare Worker (Python, FastAPI)
-                                                 │  D1: queue, categories, members, audit log
+                                                 │  D1: one ledger per person, audit log
                                                  │  KV: tokens and caches   R2: raw mails
                                                  ▼
                               ntfy (UnifiedPush) "sync" wake-up, no details
@@ -17,8 +22,8 @@ Gmail (Jago label) ──watch──▶ Pub/Sub ──push──▶ Cloudflare W
                      Ledger app, Jago plugin ──HTTPS──▶ fetch the queue, write the journal
 ```
 
-Nothing here needs Google Play services or Firebase: phones pair with a one-time
-code, and wake-ups go through [ntfy](https://ntfy.sh) and the ntfy app from
+Nothing here needs Google Play services or Firebase: phones sign in through the
+browser (a Custom Tab), and wake-ups go through [ntfy](https://ntfy.sh) and the ntfy app from
 F-Droid. A wake-up says only `sync`; the phone then fetches the details itself over
 HTTPS with its own token. Everything runs on free plans: the Cloudflare Workers free
 plan, ntfy's public server, and the Gmail API and Pub/Sub inside their free quotas.
@@ -47,11 +52,14 @@ plan, ntfy's public server, and the Gmail API and Pub/Sub inside their free quot
 | Moves between Jago pockets, mails that aren't transactions | skipped | No |
 
 "Your own" account is decided by `OWNER_NAMES` (your name exactly as Jago prints
-it) and `OWNER_ACCOUNT_LAST4`. A mail is only trusted when Gmail's own DKIM
+it) and `OWNER_ACCOUNT_LAST4`. A plain entry counts for everyone; an entry written
+`email=VALUE` counts only in that person's own ledger, so with
+`you@gmail.com=BUDI SANTOSO,partner@gmail.com=SITI AMINAH` a transfer from you to your
+partner is money leaving your ledger and arriving in theirs, not an internal move. A mail is only trusted when Gmail's own DKIM
 check says it really came from Bank Jago.
 
 The default categories are Food, Transportation, Charity, Entertainment, Home and
-Personal. The owner can rename, hide, reorder and add categories in the app. The
+Personal. Each person can rename, hide, reorder and add their own categories in the app. The
 first three show as buttons on the notification.
 
 ## Setup
@@ -69,14 +77,14 @@ rustledger (`rledger`).
 Create a Google Cloud project (no Firebase needed), then:
 
 1. Enable the **Gmail API** and the **Cloud Pub/Sub API**.
-2. OAuth consent screen: user type **External**, add the scope
+2. OAuth consent screen: user type **External**, add the scopes `openid`, `email` and
    `https://www.googleapis.com/auth/gmail.readonly`, add your Gmail as a test
    user, then press **Publish app** so it shows **In production**. It stays
    unverified, which is fine for a personal app: you'll see a "Google hasn't
    verified this app" warning once when connecting. In "Testing" mode Google
    would drop access every 7 days.
 3. Credentials > Create OAuth client ID > **Web application**. Authorized
-   redirect URI: `https://<your worker>/setup/google/callback`. Note the client
+   redirect URI: `https://<your worker>/auth/google/callback`. Note the client
    ID and secret.
 4. Pub/Sub:
    - Create a topic, for example `jago-gmail`. Its full name,
@@ -101,7 +109,7 @@ uv run pywrangler login
 uv run pywrangler d1 create jago           # put the database_id in wrangler.toml
 uv run pywrangler kv namespace create KV   # put the id in wrangler.toml
 uv run pywrangler r2 bucket create jago-raw-mail
-uv run pywrangler d1 migrations apply jago --remote   # 0001 to 0004
+uv run pywrangler d1 migrations apply jago --remote   # 0001 to 0005
 ```
 
 Fill in the `[vars]` in `wrangler.toml`: `PUBLIC_URL`, `PUBSUB_TOPIC`,
@@ -114,8 +122,8 @@ digits are personal, so they go in as secrets too:
 ```sh
 uv run pywrangler secret put GOOGLE_CLIENT_SECRET
 openssl rand -hex 32 | tee /dev/tty | uv run pywrangler secret put ADMIN_TOKEN    # keep a copy somewhere safe
-uv run pywrangler secret put OWNER_EMAILS          # the Gmail addresses allowed to connect, comma separated
-uv run pywrangler secret put OWNER_NAMES           # your name exactly as Jago prints it
+uv run pywrangler secret put ALLOWED_EMAILS        # the Google accounts that may sign in, comma separated
+uv run pywrangler secret put OWNER_NAMES           # names exactly as Jago prints them; email=NAME for one person
 uv run pywrangler secret put OWNER_ACCOUNT_LAST4   # optional, comma separated
 uv run pywrangler deploy
 ```
@@ -123,21 +131,22 @@ uv run pywrangler deploy
 This makes a new Worker called `jago-spending-tracker`. Your existing
 `money-tracker-bot` Worker is left alone (see Open questions).
 
-### 3. Connect Gmail
+### 3. Sign in on each phone (this connects Gmail too)
 
-Open `https://<your worker>/setup/google/start?token=<ADMIN_TOKEN>` in a browser,
-pick a Gmail account listed in `OWNER_EMAILS`, go past the unverified-app warning and
-allow read-only access. The Worker keeps that account's refresh token in KV, starts its
-Gmail watch and brings in its last 3 days of Jago mail, one mail every 2 minutes.
-It renews each watch by itself every day.
+There is no separate Gmail setup. Each person signs in from the Ledger app (step 4)
+with the Google account that gets their Jago mails: one Google sign-in proves who they
+are and allows read-only Gmail. The Worker then keeps that account's refresh token in
+KV, links the mailbox to that person's own ledger, and within 2 minutes starts its Gmail
+watch and brings in its last 3 days of Jago mail, one mail every 2 minutes. It renews
+each watch by itself every day.
 
-To connect another Gmail account, for example a family member's own Jago mails, add
-its address to `OWNER_EMAILS` and open the same link again, picking that account
-(add `&email=<address>` to pre-select it). Each account needs the same Gmail label,
-and each has its own sign-in and watch; a push from Gmail reads only the account it
-came from, and the cron goes through all of them. If `OWNER_EMAILS` is empty, any
-Google account can be connected by whoever has the admin token. Put the account
-holders' names in `OWNER_NAMES` too, so transfers between you count as internal.
+Only the addresses in `ALLOWED_EMAILS` can sign in (`OWNER_EMAILS`, its old name, is
+still read when `ALLOWED_EMAILS` isn't set). It is checked at sign-in and on every
+request, so removing an address and redeploying stops that person's phones at once.
+If the list is empty, nobody can sign in.
+
+Each Gmail account needs the label the Worker reads (`GMAIL_LABEL`). A push from Gmail
+reads only the account it came from, and the cron goes through all of them.
 
 ```sh
 # Which accounts are connected, when each last synced, and any error
@@ -154,18 +163,21 @@ curl -X POST -H "X-Admin-Token: <ADMIN_TOKEN>" https://<your worker>/admin/sync
    the UnifiedPush distributor that wakes the Ledger app. You need no ntfy account.
 2. In the Ledger app: Settings > Plugins > **Jago**, turn it on, enter the Worker's
    address.
-3. On a computer, open `https://<your worker>/setup/pair?token=<ADMIN_TOKEN>`. It
-   shows a code that works once within 15 minutes. Enter it in the plugin. The phone
-   gets its own token, kept encrypted with the Android Keystore; Unpair, or removing
-   the member, cancels it at once.
+3. Press **Sign in with Google**. A browser tab opens on the Worker, which sends you
+   to Google. Pick the account that gets your Jago mails, go past the unverified-app
+   warning and allow read-only Gmail. The browser comes back to the app, which is then
+   signed in with a token of its own, kept encrypted with the Android Keystore. The app
+   proves it started the sign-in with PKCE, so another app that catches the redirect
+   gets nothing it can use. **Your phones** lists your signed-in phones, and Remove
+   signs one out at once.
 4. Press **Turn on instant alerts** and pick ntfy. Without it the plugin still checks
    every 15 minutes or so, and whenever the app opens.
 5. Check the account map: each Jago pocket and category goes to an account your
    journal declares. **Declare missing accounts** adds `2000-01-01 open` lines for any that
    aren't, through the same strict check.
 
-For family members (milestone 5 of the plan): the plugin's **Invite** makes a code
-that works once within 48 hours, entered in the same Pair box on their phone.
+Someone else who uses Jago signs in the same way on their own phone, with their own
+allowed Google account, and gets their own ledger.
 
 ### 5. Reports
 
@@ -186,17 +198,21 @@ capitalises them (`Expenses:Food`).
 
 ## API for the plugin
 
-All routes take `Authorization: Bearer <phone token>` except `/pair`.
+All routes take `Authorization: Bearer <phone token>` except the three `/auth` ones,
+and each answers only from the signed-in person's own ledger.
 
 | Route | What it does |
 |---|---|
-| `POST /pair` `{code, device_name}` | A pairing code (owner) or an invite code (family) for a phone token. |
+| `GET /auth/start?code_challenge=&state=` | Opened in a Custom Tab. Keeps the app's PKCE challenge (S256) for 10 minutes and sends the browser to Google. |
+| `GET /auth/google/callback` | Google comes back here. Checks the ID token and `ALLOWED_EMAILS`, connects that Gmail, then redirects to `app.hledgerapp://jago-auth?code=&state=`. |
+| `POST /auth/token` `{code, code_verifier, device_name}` | Trades the one-time code (2 minutes) and the app's PKCE verifier for this phone's token. |
+| `GET /devices`, `DELETE /devices/{id}` | Your own signed-in phones, and signing one out. |
 | `PUT /devices/me/push` `{endpoint}` | The phone's UnifiedPush endpoint; must be https on `PUSH_HOSTS`. |
-| `DELETE /devices/me` | Unpairs this phone. |
-| `GET /queue[?since=]` | Owner only. Without `since`: everything not yet written. With it: everything changed since, written and ignored included. Returns `now` to pass back next time, and the categories. |
+| `DELETE /devices/me` | Signs this phone out. |
+| `GET /queue[?since=]` | Without `since`: everything not yet written. With it: everything changed since, written and ignored included. Returns `now` to pass back next time, and the categories. |
 | `POST /transactions/{id}/categorize` | First pick wins (`version` check). Wakes the phones. |
-| `POST /transactions/{id}/written` `{skipped}` | Owner only. The entry is in the journal (or was already). Wakes the other phones so they clear. |
-| `GET /transactions/inbox` | Spends still waiting for a category, for family phones. |
+| `POST /transactions/{id}/written` `{skipped}` | The entry is in the journal (or was already). Wakes your other phones so they clear. |
+| `GET /transactions/inbox` | Spends still waiting for a category. |
 
 ## Free plan limits that matter
 

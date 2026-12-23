@@ -85,7 +85,7 @@ class JagoPluginTest {
         val api = FakeApi()
         val plugin = JagoPlugin({ _, _ -> api }, now = { 1_000L })
         val s = MemoryPluginStorage()
-        plugin.pair(s, "https://jago.example.workers.dev", "abcd2345", "Pixel")
+        signIn(plugin, s)
         api.items = listOf(txn("t1", "pocket" to null, "source" to "100000005678"), txn("t2", "pocket" to "SDC", "source" to "100000005678"))
         val r = plugin.sync(ctx(s))
         assertEquals(listOf("assets:jago:sdc", "assets:jago:sdc"), r.proposals.map { it.account })
@@ -128,13 +128,18 @@ class JagoPluginTest {
         var down = false
         val calls = mutableListOf<String>()
         val sinces = mutableListOf<String?>()
-        override suspend fun pair(code: String, deviceName: String) = JagoPaired("tok-$code", "u1", "owner")
+        var verifier: String? = null
+        override suspend fun token(code: String, verifier: String, deviceName: String): JagoSignedIn {
+            this.verifier = verifier
+            return JagoSignedIn("tok-$code", "u1", "owner@example.com")
+        }
         override suspend fun unpair() { calls += "unpair" }
         override suspend fun setPush(endpoint: String?) { calls += "push:$endpoint" }
         override suspend fun queue(since: String?): JagoQueue { sinces += since; return JagoQueue("2026-12-21T01:00:00Z", items, emptyList()) }
         override suspend fun categorize(id: String, categoryId: String, version: Int) { if (down) throw java.io.IOException("down"); calls += "cat:$id:$categoryId:$version" }
         override suspend fun written(id: String, skipped: Boolean) { if (down) throw java.io.IOException("down"); calls += "written:$id:$skipped" }
-        override suspend fun invite(role: String) = JagoInvite("ABCD2345", "2026-12-23T00:00:00Z")
+        override suspend fun devices() = listOf(JagoDevice("0123456789abcdef", "Pixel", "2026-12-23T00:00:00Z", current = true))
+        override suspend fun removeDevice(id: String) { calls += "remove:$id" }
     }
 
     private fun ctx(s: PluginStorage) = object : PluginContext {
@@ -142,14 +147,22 @@ class JagoPluginTest {
         override suspend fun accounts() = emptyList<String>()
     }
 
-    @Test fun pairSyncAndRetryWrittenCalls() = runBlocking {
+    /** The browser round trip as the app sees it: open the start page, and the redirect comes back with the same state. */
+    private suspend fun signIn(plugin: JagoPlugin, s: PluginStorage, url: String = "https://jago.example.workers.dev/"): String {
+        val start = plugin.startSignIn(s, url)
+        val state = java.net.URLDecoder.decode(start.substringAfter("state="), "UTF-8")
+        return plugin.finishSignIn(s, "code123", state, null, "Pixel")
+    }
+
+    @Test fun signInSyncAndRetryWrittenCalls() = runBlocking {
         val api = FakeApi()
         val plugin = JagoPlugin({ _, _ -> api }, now = { 1_000L })
         val s = MemoryPluginStorage()
-        assertEquals("Not paired with the Jago Worker yet", plugin.sync(ctx(s)).problem)
-        assertEquals("owner", plugin.pair(s, "https://jago.example.workers.dev/", "abcd2345", "Pixel"))
-        assertEquals("tok-ABCD2345", s.secret(JagoPlugin.TOKEN))
+        assertEquals("Not signed in to the Jago Worker yet", plugin.sync(ctx(s)).problem)
+        assertEquals("owner@example.com", signIn(plugin, s))
+        assertEquals("tok-code123", s.secret(JagoPlugin.TOKEN))
         assertEquals("https://jago.example.workers.dev", plugin.config(s).url)
+        assertEquals("owner@example.com", plugin.config(s).email)
 
         api.items = listOf(txn("t1"), txn("t2", "written" to "2026-12-21T00:00:00Z"))
         val r = plugin.sync(ctx(s))
@@ -170,6 +183,50 @@ class JagoPluginTest {
 
         plugin.unpair(s)
         assertNull(s.secret(JagoPlugin.TOKEN))
+        assertNull(plugin.config(s).email)
+    }
+
+    @Test fun pkceMatchesRfc7636() {
+        assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", JagoSignIn.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"))
+        val v = JagoSignIn.newVerifier()
+        assertEquals(43, v.length)
+        assertTrue(v.all { it.isLetterOrDigit() || it == '-' || it == '_' })
+    }
+
+    @Test fun signInSendsTheVerifierOfItsOwnChallenge() = runBlocking {
+        val api = FakeApi()
+        val plugin = JagoPlugin({ _, _ -> api })
+        val s = MemoryPluginStorage()
+        val start = plugin.startSignIn(s, "https://jago.example.workers.dev")
+        assertTrue(start.startsWith("https://jago.example.workers.dev/auth/start?code_challenge="))
+        assertTrue("code_challenge_method=S256" in start)
+        val challenge = start.substringAfter("code_challenge=").substringBefore("&")
+        val state = java.net.URLDecoder.decode(start.substringAfter("state="), "UTF-8")
+        plugin.finishSignIn(s, "c1", state, null, "Pixel")
+        assertEquals(challenge, JagoSignIn.challenge(api.verifier!!))
+    }
+
+    @Test fun signInRefusesAForeignStateAndIsOneUse() = runBlocking {
+        val api = FakeApi()
+        val plugin = JagoPlugin({ _, _ -> api })
+        val s = MemoryPluginStorage()
+        val start = plugin.startSignIn(s, "https://jago.example.workers.dev")
+        val state = java.net.URLDecoder.decode(start.substringAfter("state="), "UTF-8")
+        // a redirect this phone didn't start: refused, and the real one can't be used after it either
+        assertTrue(runCatching { plugin.finishSignIn(s, "c1", "someone-elses-state", null, "Pixel") }.isFailure)
+        assertTrue(runCatching { plugin.finishSignIn(s, "c1", state, null, "Pixel") }.isFailure)
+        assertNull(s.secret(JagoPlugin.TOKEN))
+        assertNull(api.verifier)
+        // the Worker's error comes back in plain words
+        val again = plugin.startSignIn(s, "https://jago.example.workers.dev")
+        val st = java.net.URLDecoder.decode(again.substringAfter("state="), "UTF-8")
+        val e = runCatching { plugin.finishSignIn(s, null, st, "not_allowed", "Pixel") }.exceptionOrNull()
+        assertEquals("That Google account isn't allowed to use this Worker.", e?.message)
+    }
+
+    @Test fun onlyHttpsSignIn() {
+        val e = runCatching { JagoPlugin().startSignIn(MemoryPluginStorage(), "http://jago.example") }.exceptionOrNull()
+        assertTrue(e is IllegalArgumentException)
     }
 
     @Test fun onlyHttpsWorkers() {

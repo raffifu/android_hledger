@@ -90,6 +90,8 @@ dependencies {
     implementation(project(":plugins:jago"))
     // Plugin sync on a schedule and saving from a notification button; no Google services.
     implementation(libs.androidx.work.runtime)
+    // The Jago plugin's sign-in page opens in a Custom Tab (any browser that offers them, Vanadium included).
+    implementation(libs.androidx.browser)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

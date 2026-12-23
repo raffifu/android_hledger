@@ -45,7 +45,7 @@ The app never adds up or converts amounts itself: every figure on screen is rled
   with rledger's message.
 - **Jago plugin**: Bank Jago transactions from the Jago Worker
   in `backend/`, which reads Jago's mails. Its setup and deploy steps are in `backend/README.md`.
-  Pair once with a code, give each Jago pocket number a name under **Pocket names** (newer QRIS mails show only
+  Sign in once with your own Google account (each person gets their own ledger), give each Jago pocket number a name under **Pocket names** (newer QRIS mails show only
   the number; a name Jago printed beside the same number in another mail is used until you set one), map each pocket
   and category to your journal's accounts (Declare missing accounts adds
   `account` lines through the strict check), and turn on instant alerts with the **ntfy** app from F-Droid as the

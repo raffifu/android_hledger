@@ -6,16 +6,17 @@ from conftest import fixture
 
 from jago.application.services import (
     AppError,
+    AuthService,
     CategoryService,
     Conflict,
     Forbidden,
     IngestService,
-    MemberService,
     NotFound,
     ReportService,
     Settings,
     SyncService,
     TransactionService,
+    pkce_challenge,
 )
 from jago.domain.models import OwnerProfile, Role
 from jago.infrastructure.local import FixedClock, MemoryBlobs, SqliteDatabase
@@ -59,7 +60,7 @@ def app():
     db = SqliteDatabase()
     repo = Repository(db)
     clock = FixedClock(NOW)
-    settings = Settings(owner_emails=["owner@example.com"], owner=OwnerProfile(names=["Budi Santoso"]))
+    settings = Settings(allowed_emails=["owner@example.com", "partner@example.com"], owner=OwnerProfile(names=["Budi Santoso"]))
     notifier = FakeNotifier()
     blobs = MemoryBlobs()
     return dict(
@@ -68,7 +69,7 @@ def app():
         settings=settings,
         notifier=notifier,
         blobs=blobs,
-        members=MemberService(repo, clock, settings),
+        auth=AuthService(repo, clock, settings),
         cats=CategoryService(repo, clock, settings),
         ingest=IngestService(repo, clock, settings, blobs, notifier),
         txns=TransactionService(repo, clock, settings, notifier),
@@ -76,60 +77,161 @@ def app():
     )
 
 
-async def pair(app, code, name, endpoint=None):
-    token, session = await app["members"].pair(code, name)
+VERIFIER = "v" * 43
+
+
+async def sign_in(app, email="owner@example.com", name="Owner phone", endpoint=None):
+    """What the browser round trip ends in: a verified Google account, a one-time code, the app's verifier."""
+    user, _ = await app["auth"].sign_in("sub-" + email.split("@")[0], email)
+    code = await app["auth"].issue_app_code(user.id, pkce_challenge(VERIFIER))
+    token, session = await app["auth"].redeem(code, VERIFIER, name)
     if endpoint:
-        await app["members"].set_push_endpoint(session, endpoint)
+        await app["auth"].set_push_endpoint(session, endpoint)
     return token, session
 
 
 async def owner_session(app, endpoint="https://ntfy.sh/up-owner"):
-    code, _ = await app["members"].create_pairing_code()
-    _, s = await pair(app, code, "Owner phone", endpoint)
+    _, s = await sign_in(app, endpoint=endpoint)
     return s
 
 
-def test_owner_pairing_and_invites(app):
+def test_sign_in_gives_each_person_their_own_ledger(app):
     async def go():
-        owner = await owner_session(app)
-        assert owner.member.role is Role.OWNER
+        token, owner = await sign_in(app, endpoint="https://ntfy.sh/up-owner")
+        assert owner.member.role is Role.OWNER and owner.ledger_id == "main"  # first person on a new install
         cats = await app["cats"].list(owner)
         assert [c.name for c in cats][:3] == ["Food", "Transportation", "Charity"]
 
-        # a second owner phone joins the same owner, not a new one
-        code, _ = await app["members"].create_pairing_code()
-        _, second = await pair(app, code.lower(), "Tablet")
-        assert second.user.id == owner.user.id
-        with pytest.raises(NotFound):
-            await app["members"].pair(code, "again")  # single use
+        # signing in again (a second phone) finds the same person and ledger
+        _, tablet = await sign_in(app, name="Tablet")
+        assert tablet.user.id == owner.user.id and tablet.ledger_id == "main"
 
-        invite, _ = await app["members"].create_invite(owner, Role.EDITOR)
-        token, kid = await pair(app, invite.lower(), "Kid's phone")
-        assert kid.member.role is Role.EDITOR and kid.user.id != owner.user.id
-        with pytest.raises(NotFound):
-            await app["members"].pair(invite, "someone else")  # single use
-        with pytest.raises(Forbidden):
-            await app["members"].create_invite(kid, Role.VIEWER)
-        with pytest.raises(Forbidden):
-            await app["txns"].queue(kid, None)  # only the owner's phone writes the journal
+        # the second person gets a ledger of their own, with its own categories
+        partner_token, partner = await sign_in(app, "partner@example.com", "Partner phone", "https://ntfy.sh/up-partner")
+        assert partner.user.id != owner.user.id and partner.ledger_id != "main"
+        assert {c.ledger_id for c in await app["cats"].list(partner)} == {partner.ledger_id}
 
-        # tokens: valid until revoked; removing a member revokes every phone of theirs
-        assert (await app["members"].session_for_token(token)).user.id == kid.user.id
-        assert await app["members"].session_for_token("not-a-token") is None
-        await app["members"].remove_member(owner, kid.user.id)
-        assert await app["members"].session_for_token(token) is None
+        # mail is stored in the ledger it is handed to, and wakes only that ledger's phones
+        app["notifier"].sent.clear()
+        mine = await app["ingest"].ingest("g1", fixture("qris"), "main")
+        theirs = await app["ingest"].ingest("g1", fixture("card"), partner.ledger_id)  # same Gmail id, other mailbox
+        assert not theirs.duplicate
+        assert app["notifier"].sent == [["https://ntfy.sh/up-owner"], ["https://ntfy.sh/up-partner"]]
+        assert [t.id for t in await app["txns"].queue(owner, None)] == [mine.transaction_id]
+        assert [t.id for t in await app["txns"].queue(partner, None)] == [theirs.transaction_id]
+        assert [t.id for t in await app["txns"].inbox(partner)] == [theirs.transaction_id]
+
+        # neither can reach the other's transaction, even by id
+        with pytest.raises(NotFound):
+            await app["txns"].get(partner, mine.transaction_id)
+        with pytest.raises(NotFound):
+            await app["txns"].categorize(partner, mine.transaction_id, None, 1, ignore=True)
+        with pytest.raises(NotFound):
+            await app["txns"].mark_written(partner, mine.transaction_id)
+        food = next(c for c in await app["cats"].list(owner) if c.name == "Food")
+        with pytest.raises(NotFound):  # nor use the other's category
+            await app["txns"].categorize(partner, theirs.transaction_id, food.id, 1)
+        assert (await app["reports"].summary(partner, "2026-12"))["by_category"] == {}
+
+        # tokens: valid until revoked; only allowed addresses get a session
+        assert (await app["auth"].session_for_token(token)).user.id == owner.user.id
+        assert await app["auth"].session_for_token("not-a-token") is None
+        app["settings"].allowed_emails = ["owner@example.com"]
+        assert await app["auth"].session_for_token(partner_token) is None
+        with pytest.raises(Forbidden):
+            await app["auth"].sign_in("sub-partner", "partner@example.com")
 
     asyncio.run(go())
 
 
-def test_invite_expires_after_48_hours(app):
+def test_app_code_is_one_time_short_lived_and_needs_the_verifier(app):
     async def go():
-        owner = await owner_session(app)
-        invite, expires = await app["members"].create_invite(owner, Role.VIEWER)
-        assert expires - NOW == timedelta(hours=48)
-        app["clock"].current = NOW + timedelta(hours=49)
+        user, _ = await app["auth"].sign_in("sub-owner", "owner@example.com")
+        code = await app["auth"].issue_app_code(user.id, pkce_challenge(VERIFIER))
+        with pytest.raises(Forbidden):
+            await app["auth"].redeem(code, "w" * 43, "thief")  # wrong verifier
         with pytest.raises(NotFound):
-            await app["members"].pair(invite, "late")
+            await app["auth"].redeem(code, VERIFIER, "phone")  # and the code is gone after any try
+
+        code = await app["auth"].issue_app_code(user.id, pkce_challenge(VERIFIER))
+        await app["auth"].redeem(code, VERIFIER, "phone")
+        with pytest.raises(NotFound):
+            await app["auth"].redeem(code, VERIFIER, "again")  # single use
+
+        code = await app["auth"].issue_app_code(user.id, pkce_challenge(VERIFIER))
+        app["clock"].current = NOW + timedelta(minutes=3)
+        with pytest.raises(NotFound):
+            await app["auth"].redeem(code, VERIFIER, "late")
+
+    asyncio.run(go())
+
+
+def test_pkce_matches_rfc_7636():
+    assert pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+
+
+def test_sign_in_state_is_one_time(app):
+    async def go():
+        with pytest.raises(AppError):
+            await app["auth"].start("short", pkce_challenge(VERIFIER))
+        with pytest.raises(AppError):
+            await app["auth"].start("a" * 20, "not-a-challenge")
+        state, verifier = await app["auth"].start("a" * 20, pkce_challenge(VERIFIER))
+        row = await app["auth"].claim(state)
+        assert row == {"app_state": "a" * 20, "app_challenge": pkce_challenge(VERIFIER), "google_verifier": verifier}
+        assert await app["auth"].claim(state) is None
+        late, _ = await app["auth"].start("b" * 20, pkce_challenge(VERIFIER))
+        app["clock"].current = NOW + timedelta(minutes=11)
+        assert await app["auth"].claim(late) is None
+
+    asyncio.run(go())
+
+
+def test_owner_paired_before_sign_in_keeps_their_ledger():
+    """The owner's user from code pairing is taken over at their first Google sign-in, ledger and all."""
+
+    async def go():
+        db = SqliteDatabase()
+        repo = Repository(db)
+        clock = FixedClock(NOW)
+        settings = Settings(allowed_emails=["owner@example.com", "partner@example.com"])
+        await db.execute("INSERT INTO ledgers (id, name, created_at) VALUES ('main', 'Family', '2026-12-01T00:00:00Z')")
+        await db.execute(
+            "INSERT INTO users (id, firebase_uid, email, display_name, created_at) "
+            "VALUES ('u-old', 'device:abc', 'Owner@Example.com', 'Owner', '2026-12-01T00:00:00Z')"
+        )
+        await db.execute(
+            "INSERT INTO ledger_members (ledger_id, user_id, role, notify, joined_at) "
+            "VALUES ('main', 'u-old', 'owner', 1, '2026-12-01T00:00:00Z')"
+        )
+        auth = AuthService(repo, clock, settings)
+        # someone else's account doesn't take it over
+        partner, partner_ledger = await auth.sign_in("sub-partner", "partner@example.com")
+        assert partner.id != "u-old" and partner_ledger != "main"
+        user, ledger = await auth.sign_in("sub-owner", "owner@example.com")
+        assert (user.id, ledger) == ("u-old", "main")
+        assert (await repo.user("u-old")).firebase_uid == "google:sub-owner"
+        again, _ = await auth.sign_in("sub-owner", "owner@example.com")
+        assert again.id == "u-old"
+
+    asyncio.run(go())
+
+
+def test_phones_can_be_listed_and_removed(app):
+    async def go():
+        _, phone = await sign_in(app, name="Pixel")
+        tablet_token, tablet = await sign_in(app, name="Tablet")
+        _, partner = await sign_in(app, "partner@example.com", "Partner phone")
+        listed = await app["auth"].devices(phone)
+        assert [(d["name"], d["current"]) for d in listed] == [("Pixel", True), ("Tablet", False)]
+        tablet_id = listed[1]["id"]
+        with pytest.raises(NotFound):
+            await app["auth"].remove_device(partner, tablet_id)  # not theirs
+        with pytest.raises(NotFound):
+            await app["auth"].remove_device(phone, "zz")
+        await app["auth"].remove_device(phone, tablet_id)
+        assert await app["auth"].session_for_token(tablet_token) is None
+        assert [d["name"] for d in await app["auth"].devices(phone)] == ["Pixel"]
 
     asyncio.run(go())
 
@@ -140,10 +242,10 @@ def test_push_endpoints_must_be_on_an_allowed_server(app):
         for bad in ["http://ntfy.sh/up1", "https://evil.example/up1", "https://user:pw@ntfy.sh/x", "https://ntfy.sh:8443/x",
                     "https://ntfy.sh.evil.example/x"]:
             with pytest.raises(AppError):
-                await app["members"].set_push_endpoint(owner, bad)
-        await app["members"].set_push_endpoint(owner, "https://ntfy.sh/upAbC123?up=1")
+                await app["auth"].set_push_endpoint(owner, bad)
+        await app["auth"].set_push_endpoint(owner, "https://ntfy.sh/upAbC123?up=1")
         assert await app["repo"].push_endpoints("main") == ["https://ntfy.sh/upAbC123?up=1"]
-        await app["members"].unpair(owner)
+        await app["auth"].unpair(owner)
         assert await app["repo"].push_endpoints("main") == []
 
     asyncio.run(go())
@@ -152,14 +254,13 @@ def test_push_endpoints_must_be_on_an_allowed_server(app):
 def test_ingest_wakes_phones_categorize_and_rules(app):
     async def go():
         owner = await owner_session(app)
-        code, _ = await app["members"].create_pairing_code()
-        await pair(app, code, "old phone", "https://ntfy.sh/up-dead")
+        await sign_in(app, name="old phone", endpoint="https://ntfy.sh/up-dead")
         r = await app["ingest"].ingest("g1", fixture("qris"))
         assert r.outcome == "transaction" and r.notified == 1
         assert set(app["notifier"].sent[0]) == {"https://ntfy.sh/up-owner", "https://ntfy.sh/up-dead"}
         # the gone endpoint is dropped
         assert await app["repo"].push_endpoints("main") == ["https://ntfy.sh/up-owner"]
-        assert "raw/g1.eml" in app["blobs"].data
+        assert "raw/main/g1.eml" in app["blobs"].data
         # duplicate by Gmail id
         assert (await app["ingest"].ingest("g1", fixture("qris"))).duplicate
 
@@ -212,27 +313,13 @@ def test_internal_moves_are_not_spending(app):
     asyncio.run(go())
 
 
-def test_viewer_cannot_categorize(app):
-    async def go():
-        owner = await owner_session(app)
-        code, _ = await app["members"].create_invite(owner, Role.VIEWER)
-        _, viewer = await pair(app, code, "Viewer", "https://ntfy.sh/up-viewer")
-        r = await app["ingest"].ingest("g1", fixture("qris"))
-        with pytest.raises(Forbidden):
-            await app["txns"].categorize(viewer, r.transaction_id, None, 1, ignore=True)
-        # viewers get no wake-ups
-        assert await app["repo"].push_endpoints("main") == ["https://ntfy.sh/up-owner"]
-
-    asyncio.run(go())
-
-
 def test_rejected_and_review_mails_are_recorded(app):
     async def go():
         await owner_session(app)
         assert (await app["ingest"].ingest("s1", fixture("spoofed_sender"))).outcome == "rejected"
         assert (await app["ingest"].ingest("s2", fixture("unknown_with_amount"))).outcome == "needs_review"
         assert (await app["ingest"].ingest("s3", fixture("contact_added"))).outcome == "skipped"
-        assert "raw/s3.eml" not in app["blobs"].data
+        assert "raw/main/s3.eml" not in app["blobs"].data
 
     asyncio.run(go())
 
@@ -245,14 +332,14 @@ def test_sync_uses_history_and_renews_watch(app):
         sync = SyncService(app["repo"], app["clock"], app["settings"], mail, app["ingest"], "owner@example.com")
         out = await sync.sync(max_messages=5)
         assert mail.watched == 1 and out["processed"] == {"transaction": 2}
-        conn = await app["repo"].gmail_account("main", "owner@example.com")
+        conn = await app["repo"].gmail_account("owner@example.com")
         assert conn["history_id"] == "100"
         mail.history = (["a", "c"], "120")
         mail.messages["c"] = fixture("topup")
         out = await sync.sync(max_messages=5)
         assert mail.watched == 1  # watch still valid for days
         assert out["processed"] == {"transaction": 1}
-        assert (await app["repo"].gmail_account("main", "owner@example.com"))["history_id"] == "120"
+        assert (await app["repo"].gmail_account("owner@example.com"))["history_id"] == "120"
 
     asyncio.run(go())
 
@@ -271,21 +358,20 @@ def test_sync_parses_one_mail_per_request_and_resumes(app):
         mail.messages["d"] = fixture("sadaqah")
         first = await sync.sync()
         assert first["left"] == 1 and sum(first["processed"].values()) == 1
-        assert (await app["repo"].gmail_account("main", "owner@example.com"))["history_id"] == "100"  # not finished yet
+        assert (await app["repo"].gmail_account("owner@example.com"))["history_id"] == "100"  # not finished yet
         second = await sync.sync()
         assert second["left"] == 0 and sum(second["processed"].values()) == 1
-        assert (await app["repo"].gmail_account("main", "owner@example.com"))["history_id"] == "130"
+        assert (await app["repo"].gmail_account("owner@example.com"))["history_id"] == "130"
 
     asyncio.run(go())
 
 
 def test_queue_since_and_written(app):
-    """The owner's phone pulls the queue, writes entries, and marks them written; family picks show up as changes."""
+    """A phone pulls the queue, writes entries, and marks them written; picks from another phone show up as changes."""
 
     async def go():
         owner = await owner_session(app)
-        invite, _ = await app["members"].create_invite(owner, Role.EDITOR)
-        _, kid = await pair(app, invite, "Kid", "https://ntfy.sh/up-kid")
+        _, kid = await sign_in(app, name="Second phone", endpoint="https://ntfy.sh/up-kid")
         r1 = await app["ingest"].ingest("g1", fixture("qris"))
         r2 = await app["ingest"].ingest("g2", fixture("fee"))
         queue = await app["txns"].queue(owner, None)
@@ -313,8 +399,6 @@ def test_queue_since_and_written(app):
         # a phone that asks for changes still learns it was written, so it can clear its notification
         changed = await app["txns"].queue(owner, NOW + timedelta(seconds=30))
         assert any(x.id == r1.transaction_id and x.written_at for x in changed)
-        with pytest.raises(Forbidden):
-            await app["txns"].mark_written(kid, r2.transaction_id)
         history = await app["txns"].history(owner, r1.transaction_id)
         assert [h["action"] for h in history] == ["txn.created", "txn.categorized", "txn.written"]
 
@@ -371,3 +455,54 @@ def test_migration_adds_source_account():
     )
     conn.executescript(migrations[3].read_text())
     assert conn.execute("SELECT id, source_account FROM transactions").fetchall() == [("t1", None)]
+
+
+def test_migration_0005_signs_everyone_out_and_keys_mail_by_mailbox():
+    """0005 keeps stored mail and transactions, revokes code-paired phones and drops pairing and invites."""
+    import sqlite3
+    from pathlib import Path
+
+    migrations = sorted((Path(__file__).parents[1] / "migrations").glob("*.sql"))
+    conn = sqlite3.connect(":memory:")
+    for f in migrations[:4]:
+        conn.executescript(f.read_text())
+    conn.executescript(
+        """
+        INSERT INTO ledgers (id, name, created_at) VALUES ('main', 'Family', '2026-12-01T00:00:00Z');
+        INSERT INTO users (id, firebase_uid, email, display_name, created_at)
+          VALUES ('u1', 'device:1', 'owner@example.com', 'Owner', '2026-12-01T00:00:00Z');
+        INSERT INTO device_tokens (token_hash, user_id, name, push_endpoint, created_at)
+          VALUES ('h1', 'u1', 'Pixel', 'https://ntfy.sh/up1', '2026-12-01T00:00:00Z');
+        INSERT INTO raw_emails (gmail_id, message_id, ledger_id, outcome, parser_version, received_at)
+          VALUES ('g1', '<m1>', 'main', 'transaction', '1', '2026-12-01T00:00:00Z');
+        INSERT INTO gmail_accounts (ledger_id, email, label_id) VALUES ('main', 'partner@example.com', 'L1');
+        INSERT INTO transactions (id, ledger_id, source_message_id, method, direction, amount_idr, occurred_at, created_at)
+          VALUES ('t1', 'main', '<m1>', 'qris', 'out', 1000, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+        """
+    )
+    conn.executescript(migrations[4].read_text())
+    assert conn.execute("SELECT revoked_at IS NOT NULL, push_endpoint FROM device_tokens").fetchall() == [(1, None)]
+    assert conn.execute("SELECT ledger_id, gmail_id, message_id FROM raw_emails").fetchall() == [("main", "g1", "<m1>")]
+    # the same Gmail id from another mailbox's ledger is a different mail now
+    conn.execute("INSERT INTO ledgers (id, name, created_at) VALUES ('p', 'Partner', '2026-12-01T00:00:00Z')")
+    conn.execute(
+        "INSERT INTO raw_emails (gmail_id, message_id, ledger_id, outcome, parser_version, received_at) "
+        "VALUES ('g1', '<m9>', 'p', 'transaction', '1', '2026-12-01T00:00:00Z')"
+    )
+    with pytest.raises(sqlite3.IntegrityError):  # one mailbox feeds one ledger
+        conn.execute("INSERT INTO gmail_accounts (ledger_id, email, label_id) VALUES ('p', 'partner@example.com', 'L1')")
+    assert conn.execute("SELECT count(*) FROM transactions").fetchone() == (1,)
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert {"auth_requests", "app_codes"} <= tables and not {"pairing_codes", "invites"} & tables
+
+
+def test_owner_names_can_belong_to_one_person():
+    from jago.application.services import profile_for
+    from jago.infrastructure.container import split_per_person
+
+    shared, own = split_per_person(["BUDI SANTOSO", "Partner@Example.com=SITI AMINAH", "partner@example.com=SITI A"])
+    assert shared == ["BUDI SANTOSO"] and own == {"partner@example.com": ["SITI AMINAH", "SITI A"]}
+    settings = Settings(owner=OwnerProfile(names=shared), owners_by_email={"partner@example.com": OwnerProfile(names=own["partner@example.com"])})
+    assert profile_for(settings, "partner@example.com").is_owner_name("Siti Aminah")
+    assert profile_for(settings, "partner@example.com").is_owner_name("Budi Santoso")  # plain entries count for everyone
+    assert not profile_for(settings, "owner@example.com").is_owner_name("Siti Aminah")

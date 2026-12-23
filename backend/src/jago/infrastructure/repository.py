@@ -87,9 +87,6 @@ class Repository:
             (user.id, user.firebase_uid, user.email, user.display_name, iso(now)),
         )
 
-    async def delete_user(self, user_id: str) -> None:
-        await self.db.execute("DELETE FROM users WHERE id = ?", (user_id,))
-
     async def ensure_ledger(self, ledger_id: str, name: str, now: datetime) -> bool:
         """Creates the ledger if missing; returns True when it was created."""
         changed = await self.db.execute(
@@ -113,14 +110,6 @@ class Repository:
         )
         return [self._member(r) for r in rows]
 
-    async def members(self, ledger_id: str) -> list[Member]:
-        rows = await self.db.query(
-            "SELECT m.ledger_id, m.user_id, m.role, m.notify, u.display_name FROM ledger_members m "
-            "JOIN users u ON u.id = m.user_id WHERE m.ledger_id = ? ORDER BY m.joined_at",
-            (ledger_id,),
-        )
-        return [self._member(r) for r in rows]
-
     @staticmethod
     def _member(r: dict[str, Any]) -> Member:
         return Member(r["ledger_id"], r["user_id"], Role(r["role"]), r["display_name"], bool(r["notify"]))
@@ -130,18 +119,6 @@ class Repository:
             "INSERT INTO ledger_members (ledger_id, user_id, role, notify, joined_at) VALUES (?, ?, ?, 1, ?) "
             "ON CONFLICT (ledger_id, user_id) DO UPDATE SET role = excluded.role",
             (ledger_id, user_id, role.value, iso(now)),
-        )
-
-    async def update_member(self, ledger_id: str, user_id: str, role: Role | None, notify: bool | None) -> int:
-        return await self.db.execute(
-            "UPDATE ledger_members SET role = COALESCE(?, role), notify = COALESCE(?, notify) "
-            "WHERE ledger_id = ? AND user_id = ?",
-            (role.value if role else None, None if notify is None else int(notify), ledger_id, user_id),
-        )
-
-    async def remove_member(self, ledger_id: str, user_id: str) -> int:
-        return await self.db.execute(
-            "DELETE FROM ledger_members WHERE ledger_id = ? AND user_id = ? AND role != 'owner'", (ledger_id, user_id)
         )
 
     async def owner_user_id(self, ledger_id: str) -> str | None:
@@ -203,40 +180,83 @@ class Repository:
                 [("UPDATE device_tokens SET push_endpoint = NULL WHERE push_endpoint = ?", (e,)) for e in endpoints]
             )
 
-    async def insert_pairing_code(self, code_hash: str, expires: datetime) -> None:
-        await self.db.execute("INSERT INTO pairing_codes (code, expires_at) VALUES (?, ?)", (code_hash, iso(expires)))
-
-    async def claim_pairing_code(self, code_hash: str, now: datetime) -> bool:
-        changed = await self.db.execute(
-            "UPDATE pairing_codes SET used_at = ? WHERE code = ? AND used_at IS NULL AND expires_at > ?",
-            (iso(now), code_hash, iso(now)),
+    async def devices_of(self, user_id: str) -> list[dict[str, Any]]:
+        return await self.db.query(
+            "SELECT token_hash, name, created_at FROM device_tokens WHERE user_id = ? AND revoked_at IS NULL "
+            "ORDER BY created_at",
+            (user_id,),
         )
-        return changed > 0
 
-    async def invite_is_open(self, code_hash: str, now: datetime) -> bool:
+    async def revoke_user_device(self, user_id: str, token_prefix: str, now: datetime) -> int:
+        """Revokes one of the user's own phones, by the start of its token hash (as ``devices_of`` shows it)."""
+        return await self.db.execute(
+            "UPDATE device_tokens SET revoked_at = ?, push_endpoint = NULL "
+            "WHERE user_id = ? AND substr(token_hash, 1, ?) = ? AND revoked_at IS NULL",
+            (iso(now), user_id, len(token_prefix), token_prefix),
+        )
+
+    # ------------------------------------------------------------------ browser sign-in
+
+    async def set_user_uid(self, user_id: str, uid: str, email: str) -> None:
+        await self.db.execute("UPDATE users SET firebase_uid = ?, email = ? WHERE id = ?", (uid, email, user_id))
+
+    async def set_user_email(self, user_id: str, email: str) -> None:
+        await self.db.execute("UPDATE users SET email = ? WHERE id = ?", (email, user_id))
+
+    async def owned_ledger(self, user_id: str) -> str | None:
         rows = await self.db.query(
-            "SELECT 1 AS x FROM invites WHERE code = ? AND used_by IS NULL AND expires_at > ?", (code_hash, iso(now))
+            "SELECT ledger_id FROM ledger_members WHERE user_id = ? AND role = 'owner' ORDER BY joined_at LIMIT 1",
+            (user_id,),
         )
-        return bool(rows)
+        return rows[0]["ledger_id"] if rows else None
 
-    # ------------------------------------------------------------------ invites
-
-    async def insert_invite(self, code_hash: str, ledger_id: str, role: Role, created_by: str, expires: datetime) -> None:
+    async def insert_auth_request(
+        self, state_hash: str, app_state: str, app_challenge: str, google_verifier: str, expires: datetime
+    ) -> None:
         await self.db.execute(
-            "INSERT INTO invites (code, ledger_id, role, created_by, expires_at) VALUES (?, ?, ?, ?, ?)",
-            (code_hash, ledger_id, role.value, created_by, iso(expires)),
+            "INSERT INTO auth_requests (state_hash, app_state, app_challenge, google_verifier, expires_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (state_hash, app_state, app_challenge, google_verifier, iso(expires)),
         )
 
-    async def claim_invite(self, code_hash: str, user_id: str, now: datetime) -> tuple[str, Role] | None:
-        """Marks an unused, unexpired invite as used. Only one caller can win."""
+    async def claim_auth_request(self, state_hash: str, now: datetime) -> dict[str, Any] | None:
+        """Marks an unused, unexpired sign-in as used and returns it. Only one caller can win."""
         changed = await self.db.execute(
-            "UPDATE invites SET used_by = ?, used_at = ? WHERE code = ? AND used_by IS NULL AND expires_at > ?",
-            (user_id, iso(now), code_hash, iso(now)),
+            "UPDATE auth_requests SET used_at = ? WHERE state_hash = ? AND used_at IS NULL AND expires_at > ?",
+            (iso(now), state_hash, iso(now)),
         )
         if not changed:
             return None
-        rows = await self.db.query("SELECT ledger_id, role FROM invites WHERE code = ?", (code_hash,))
-        return rows[0]["ledger_id"], Role(rows[0]["role"])
+        rows = await self.db.query(
+            "SELECT app_state, app_challenge, google_verifier FROM auth_requests WHERE state_hash = ?", (state_hash,)
+        )
+        return rows[0] if rows else None
+
+    async def insert_app_code(self, code_hash: str, user_id: str, app_challenge: str, expires: datetime) -> None:
+        await self.db.execute(
+            "INSERT INTO app_codes (code_hash, user_id, app_challenge, expires_at) VALUES (?, ?, ?, ?)",
+            (code_hash, user_id, app_challenge, iso(expires)),
+        )
+
+    async def claim_app_code(self, code_hash: str, now: datetime) -> dict[str, Any] | None:
+        """Uses up a code whatever happens next, so a wrong verifier can't be retried against it."""
+        changed = await self.db.execute(
+            "UPDATE app_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?",
+            (iso(now), code_hash, iso(now)),
+        )
+        if not changed:
+            return None
+        rows = await self.db.query("SELECT user_id, app_challenge FROM app_codes WHERE code_hash = ?", (code_hash,))
+        return rows[0] if rows else None
+
+    async def purge_sign_ins(self, now: datetime) -> None:
+        """Drops expired sign-in rows, so the two tables stay small."""
+        await self.db.batch(
+            [
+                ("DELETE FROM auth_requests WHERE expires_at < ?", (iso(now),)),
+                ("DELETE FROM app_codes WHERE expires_at < ?", (iso(now),)),
+            ]
+        )
 
     # ------------------------------------------------------------------ categories
 
@@ -273,8 +293,10 @@ class Repository:
 
     # ------------------------------------------------------------------ mail and transactions
 
-    async def raw_email_seen(self, gmail_id: str) -> bool:
-        rows = await self.db.query("SELECT 1 AS x FROM raw_emails WHERE gmail_id = ?", (gmail_id,))
+    async def raw_email_seen(self, ledger_id: str, gmail_id: str) -> bool:
+        rows = await self.db.query(
+            "SELECT 1 AS x FROM raw_emails WHERE ledger_id = ? AND gmail_id = ?", (ledger_id, gmail_id)
+        )
         return bool(rows)
 
     async def insert_raw_email(
@@ -429,31 +451,30 @@ class Repository:
             (ledger_id, entity_id),
         )
 
-    async def gmail_accounts(self, ledger_id: str) -> list[dict[str, Any]]:
+    async def gmail_accounts(self, ledger_id: str | None = None) -> list[dict[str, Any]]:
+        """The mailboxes of one ledger, or of every ledger."""
+        if ledger_id is None:
+            return await self.db.query("SELECT * FROM gmail_accounts ORDER BY email")
         return await self.db.query("SELECT * FROM gmail_accounts WHERE ledger_id = ? ORDER BY email", (ledger_id,))
 
-    async def gmail_account(self, ledger_id: str, email: str) -> dict[str, Any] | None:
-        rows = await self.db.query(
-            "SELECT * FROM gmail_accounts WHERE ledger_id = ? AND email = ?", (ledger_id, email.lower())
-        )
+    async def gmail_account(self, email: str) -> dict[str, Any] | None:
+        rows = await self.db.query("SELECT * FROM gmail_accounts WHERE email = ?", (email.lower(),))
         return rows[0] if rows else None
 
     async def save_gmail_account(self, ledger_id: str, email: str, label_id: str, now: datetime) -> None:
-        """Connects an account, or reconnects it (keeping its history id so no mail is read twice)."""
+        """Connects a mailbox to a ledger, or moves it there.
+
+        Its history id is kept, so no mail is read twice and a moved mailbox starts from now.
+        """
         await self.db.execute(
             "INSERT INTO gmail_accounts (ledger_id, email, label_id, connected_at) VALUES (?, ?, ?, ?) "
-            "ON CONFLICT (ledger_id, email) DO UPDATE SET label_id = excluded.label_id, "
+            "ON CONFLICT (email) DO UPDATE SET ledger_id = excluded.ledger_id, label_id = excluded.label_id, "
             "connected_at = excluded.connected_at, last_error = NULL",
             (ledger_id, email.lower(), label_id, iso(now)),
         )
 
-    async def remove_gmail_account(self, ledger_id: str, email: str) -> bool:
-        return (
-            await self.db.execute(
-                "DELETE FROM gmail_accounts WHERE ledger_id = ? AND email = ?", (ledger_id, email.lower())
-            )
-            > 0
-        )
+    async def remove_gmail_account(self, email: str) -> bool:
+        return await self.db.execute("DELETE FROM gmail_accounts WHERE email = ?", (email.lower(),)) > 0
 
     async def update_sync_state(
         self,

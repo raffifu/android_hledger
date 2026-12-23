@@ -21,9 +21,9 @@ HOME_HTML = _page(
 <a href="https://beancount.github.io">beancount</a> journal.</p>
 <p>It reads only the Gmail messages under the label that a Jago filter applies, in the accounts
 the owner connects, with read-only access. It picks out the amount, date and merchant of each transaction and
-sends them to the owner's Ledger app on Android, where the owner picks a category and the
+sends them to that person's own Ledger app on Android, where they pick a category and the
 entry is added to their journal.</p>
-<p>It is run by one person for their own spending and is not offered to the public.</p>
+<p>It is run by one person for themselves and a few people they allow, and is not offered to the public.</p>
 <p><a href="/privacy">Privacy policy</a></p>""",
 )
 
@@ -39,10 +39,11 @@ changes or deletes mail.</p>
 <p>From each of those emails it keeps the transaction details (amount, date and time, merchant or
 counterparty, payment method, and the pocket with its account number) in a database on the owner's Cloudflare account. It also keeps
 a copy of each of those emails there, so that they can be read again if the parser changes, and the
-Google sign-in token that lets it read new mail.</p>
+Google sign-in token that lets it read new mail, and the email address and Google account id of each person who signs in.</p>
 <h2>Who sees it</h2>
-<p>Only the owner and the people the owner invites, through the owner's paired Ledger app. The data is
-not sold, not shared with anyone else, not used for advertising and not used to train any AI model.</p>
+<p>Only the person whose mailbox it came from, through their own Ledger app after signing in with
+that Google account. Each person sees only their own transactions. Only Google accounts on the
+owner's allow-list can sign in. The data is not sold, not shared with anyone else, not used for advertising and not used to train any AI model.</p>
 <h2>Removing access</h2>
 <p>The owner can remove this tool's access at any time from their Google Account's third-party access
 page. Data it keeps can be deleted by deleting its Cloudflare database, storage bucket and key store.</p>
