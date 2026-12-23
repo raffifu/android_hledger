@@ -29,6 +29,7 @@ class JagoPluginTest {
             "written" -> t.copy(writtenAt = v as String?)
             "status" -> t.copy(status = v as String)
             "pocket" -> t.copy(pocket = v as String?)
+            "source" -> t.copy(sourceAccount = v as String?)
             else -> error(k)
         }
         return t
@@ -54,6 +55,50 @@ class JagoPluginTest {
         val p = JagoMapper.proposal(txn("t1"), cfg, cats, accounts)!!
         assertEquals("assets:jago", p.account)
         assertEquals(Choice("Food", "expenses:food:eating-out", "c-food"), p.choices.first())
+    }
+
+    @Test fun pocketNumbersGetReadableNames() {
+        // Newer QRIS mails: a bare number and no pocket name. Made-up numbers.
+        val bare = txn("t1", "pocket" to null, "source" to "100000005678")
+        assertEquals("100000005678", JagoMapper.pocketName(bare, JagoConfig()))
+        assertEquals("assets:jago:100000005678", JagoMapper.proposal(bare, JagoConfig(), cats, emptyList())!!.account)
+        // a transfer from the same pocket printed its name, so the bare one takes it
+        val named = txn("t2", "pocket" to "SDC", "source" to "100000005678")
+        val seen = JagoMapper.learnPocketNames(listOf(named, bare), JagoConfig())
+        assertEquals(mapOf("100000005678" to "SDC"), seen)
+        assertEquals("assets:jago:sdc", JagoMapper.proposal(bare, JagoConfig(seenPocketNames = seen), cats, emptyList())!!.account)
+        // the owner's own name for the number wins, and the account map follows it
+        val cfg = JagoConfig(seenPocketNames = seen, pocketAliases = mapOf("100000005678" to "Daily"), pockets = mapOf("Daily" to "assets:bank:jago:daily"))
+        assertEquals("assets:bank:jago:daily", JagoMapper.proposal(bare, cfg, cats, emptyList())!!.account)
+        assertEquals("assets:bank:jago:daily", JagoMapper.proposal(named, cfg, cats, emptyList())!!.account)
+        // no number at all: the printed name, else Main
+        assertEquals("SMA", JagoMapper.pocketName(txn("t3", "pocket" to "SMA"), cfg))
+        assertEquals("Main", JagoMapper.pocketName(txn("t4", "pocket" to null), cfg))
+        // a bare number that has a name since shows as that name in the account map
+        val listed = JagoConfig(knownPockets = listOf("100000005678", "SMA"), knownPocketNumbers = listOf("100000005678"), pocketAliases = mapOf("100000005678" to "Daily"))
+        assertEquals(listOf("Daily", "SMA"), JagoMapper.pocketList(listed))
+        // the number never goes into the journal entry itself
+        assertEquals(listOf("jago" to "t1", "method" to "qris"), JagoMapper.proposal(bare, cfg, cats, emptyList())!!.meta())
+    }
+
+    @Test fun syncLearnsPocketNamesInTheSameBatch() = runBlocking {
+        val api = FakeApi()
+        val plugin = JagoPlugin({ _, _ -> api }, now = { 1_000L })
+        val s = MemoryPluginStorage()
+        plugin.pair(s, "https://jago.example.workers.dev", "abcd2345", "Pixel")
+        api.items = listOf(txn("t1", "pocket" to null, "source" to "100000005678"), txn("t2", "pocket" to "SDC", "source" to "100000005678"))
+        val r = plugin.sync(ctx(s))
+        assertEquals(listOf("assets:jago:sdc", "assets:jago:sdc"), r.proposals.map { it.account })
+        val cfg = plugin.config(s)
+        assertEquals(listOf("100000005678"), cfg.knownPocketNumbers)
+        assertEquals(listOf("SDC"), cfg.knownPockets)
+    }
+
+    @Test fun queueJsonCarriesTheSourceAccount() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val t = json.decodeFromString(JagoTxn.serializer(),
+            """{"id":"t1","method":"qris","direction":"out","amount_idr":1000,"occurred_at":"2026-12-22T13:02:00Z","name":"X","pocket":null,"source_account":"100000005678"}""")
+        assertEquals("100000005678", t.sourceAccount)
     }
 
     @Test fun picksAndFixedAccountsAreWrittenWithoutAsking() {

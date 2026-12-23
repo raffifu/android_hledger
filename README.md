@@ -45,7 +45,9 @@ The app never adds up or converts amounts itself: every figure on screen is rled
   with rledger's message.
 - **Jago plugin**: Bank Jago transactions from the Jago Worker
   in `backend/`, which reads Jago's mails. Its setup and deploy steps are in `backend/README.md`.
-  Pair once with a code, map each pocket and category to your journal's accounts (Declare missing accounts adds
+  Pair once with a code, give each Jago pocket number a name under **Pocket names** (newer QRIS mails show only
+  the number; a name Jago printed beside the same number in another mail is used until you set one), map each pocket
+  and category to your journal's accounts (Declare missing accounts adds
   `account` lines through the strict check), and turn on instant alerts with the **ntfy** app from F-Droid as the
   UnifiedPush distributor. Wake-ups carry only the word `sync`; details come over HTTPS with the phone's own token.
   Without ntfy the plugin still checks about every 15 minutes (WorkManager) and when the app opens. Fees, Sadaqah,

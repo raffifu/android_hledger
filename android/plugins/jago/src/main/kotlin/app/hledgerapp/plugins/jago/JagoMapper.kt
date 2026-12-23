@@ -21,8 +21,14 @@ data class JagoConfig(
     val since: String? = null,
     val lastFullSync: Long = 0,
     val lastSync: Long = 0,
-    /** Jago pocket name (as Jago prints it) to the journal's asset account. */
+    /** Pocket name (an alias below, or as Jago prints it) to the journal's asset account. */
     val pockets: Map<String, String> = emptyMap(),
+    /** Pocket number to the name the owner gave it. Wins over the name Jago printed. */
+    val pocketAliases: Map<String, String> = emptyMap(),
+    /** Pocket number to the name Jago printed beside it in some mail ("SDC • 5056..."), learnt on sync. */
+    val seenPocketNames: Map<String, String> = emptyMap(),
+    /** Every pocket number the Worker has sent, so each can be named in settings. */
+    val knownPocketNumbers: List<String> = emptyList(),
     /** Worker category id to the journal's account, when it differs from the category's own. */
     val categories: Map<String, String> = emptyMap(),
     /** The Worker's fixed accounts (assets:cash, expenses:fees, income:transfers...) to the journal's. */
@@ -41,6 +47,37 @@ object JagoMapper {
     val ZONE: ZoneId = ZoneId.of("Asia/Jakarta")
 
     fun slug(s: String): String = s.lowercase().map { if (it.isLetterOrDigit()) it else '-' }.joinToString("").trim('-').replace(Regex("-+"), "-").ifEmpty { "main" }
+
+    /**
+     * The readable pocket a transaction used: the owner's alias for its number, else the name Jago printed in this
+     * mail, else the name Jago printed beside the same number in another mail, else the bare number, else Main.
+     * Newer QRIS mails show only the number, so without this they'd all land in Main.
+     */
+    fun pocketName(t: JagoTxn, cfg: JagoConfig): String {
+        val number = t.sourceAccount?.takeIf { it.isNotBlank() }
+        number?.let { n -> cfg.pocketAliases[n]?.takeIf { it.isNotBlank() }?.let { return it } }
+        t.pocket?.takeIf { it.isNotBlank() }?.let { return it }
+        number?.let { n -> cfg.seenPocketNames[n]?.let { return it }; return n }
+        return "Main"
+    }
+
+    /** The name a pocket number goes by: the owner's alias, else the name Jago printed beside it, else null. */
+    fun numberName(number: String, cfg: JagoConfig): String? =
+        cfg.pocketAliases[number]?.takeIf { it.isNotBlank() } ?: cfg.seenPocketNames[number]
+
+    /** The pockets for the account map: bare numbers that have a name since show as that name. */
+    fun pocketList(cfg: JagoConfig): List<String> =
+        cfg.knownPockets.map { k -> if (k in cfg.knownPocketNumbers) numberName(k, cfg) ?: k else k }
+            .plus(cfg.pocketAliases.values.filter { it.isNotBlank() })
+            .distinct().sorted().ifEmpty { listOf("Main") }
+
+    /** Pocket numbers with the name Jago printed beside them, from transactions that show both. */
+    fun learnPocketNames(items: List<JagoTxn>, cfg: JagoConfig): Map<String, String> =
+        cfg.seenPocketNames + items.mapNotNull { t ->
+            val n = t.sourceAccount?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val p = t.pocket?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            n to p
+        }
 
     /** The pocket's account: the map, else a journal account ending in jago:<pocket>, else assets:jago:<pocket>. */
     fun pocketAccount(pocket: String?, cfg: JagoConfig, accounts: List<String>): String {
@@ -74,7 +111,7 @@ object JagoMapper {
     /** Null means the item is handled (written or ignored) and should leave the inbox. */
     fun proposal(t: JagoTxn, cfg: JagoConfig, categories: List<JagoCategory>, accounts: List<String>): Proposal? {
         if (t.writtenAt != null || t.status == "ignored") return null
-        val money = pocketAccount(t.pocket, cfg, accounts)
+        val money = pocketAccount(pocketName(t, cfg), cfg, accounts)
         val picked = t.categoryId?.let { id -> categories.firstOrNull { it.id == id } }
         val choices = categories.filter { !it.archived }.sortedBy { it.sortOrder }.map { Choice(it.name, categoryAccount(it, cfg), it.id) }
         val (flow, target, auto) = when {
