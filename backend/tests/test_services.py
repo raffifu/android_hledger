@@ -338,3 +338,36 @@ def test_migration_moves_the_old_connection():
     rows = conn.execute("SELECT ledger_id, email, label_id, history_id FROM gmail_accounts").fetchall()
     assert rows == [("main", "owner@example.com", "L1", "42")]
     assert not conn.execute("SELECT name FROM sqlite_master WHERE name = 'gmail_connection'").fetchall()
+
+
+def test_ingest_stores_the_source_pocket(app):
+    async def go():
+        owner = await owner_session(app)
+        r = await app["ingest"].ingest("g1", fixture("qris"))
+        t = await app["repo"].transaction(app["settings"].ledger_id, r.transaction_id)
+        assert (t.source_account, t.pocket) == ("100000001234", None)  # stored as read; naming is the app's job
+        r = await app["ingest"].ingest("g2", fixture("qris_named"))
+        t = await app["repo"].transaction(app["settings"].ledger_id, r.transaction_id)
+        assert (t.source_account, t.pocket) == ("100000005678", "SDC")
+        queued = {x.id: x.source_account for x in await app["txns"].queue(owner, None)}
+        assert set(queued.values()) == {"100000001234", "100000005678"}
+
+    asyncio.run(go())
+
+
+def test_migration_adds_source_account():
+    """0004 adds an empty source_account to rows that are already there."""
+    import sqlite3
+    from pathlib import Path
+
+    migrations = sorted((Path(__file__).parents[1] / "migrations").glob("*.sql"))
+    conn = sqlite3.connect(":memory:")
+    for f in migrations[:3]:
+        conn.executescript(f.read_text())
+    conn.execute("INSERT INTO ledgers (id, name, created_at) VALUES ('main', 'Main', '2026-12-01T00:00:00Z')")
+    conn.execute(
+        "INSERT INTO transactions (id, ledger_id, source_message_id, method, direction, amount_idr, occurred_at, created_at)"
+        " VALUES ('t1', 'main', '<m1>', 'qris', 'out', 1000, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')"
+    )
+    conn.executescript(migrations[3].read_text())
+    assert conn.execute("SELECT id, source_account FROM transactions").fetchall() == [("t1", None)]

@@ -44,7 +44,8 @@ before `cd backend`.)
 uv run pywrangler d1 migrations apply jago --remote
 ```
 
-It applies what's missing (0003, the table of Gmail accounts) and skips the rest.
+It applies what's missing (0003, the table of Gmail accounts, and 0004, the source pocket
+number of each transaction) and skips the rest.
 
 ## 4. Google client secret
 

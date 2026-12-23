@@ -6,6 +6,7 @@ from conftest import fixture
 from jago.domain.models import Direction, Method
 from jago.domain.parser import (
     Outcome,
+    account_number,
     dkim_passes,
     parse_amount,
     parse_email,
@@ -23,6 +24,7 @@ def utc(*a):
     "name, method, direction, amount",
     [
         ("qris", Method.QRIS, Direction.OUT, 45000),
+        ("qris_named", Method.QRIS, Direction.OUT, 55500),
         ("transfer_external", Method.TRANSFER, Direction.OUT, 150000),
         ("transfer_own", Method.TRANSFER, Direction.OUT, 300000),
         ("partner", Method.PARTNER, Direction.OUT, 23750),
@@ -50,10 +52,47 @@ def test_qris_details():
     assert t.local_date == "2026-12-06"
 
 
+@pytest.mark.parametrize(
+    "name, source, pocket",
+    [
+        ("qris", "100000001234", None),  # newer QRIS mails: a bare pocket number
+        ("qris_named", "100000005678", "SDC"),  # older ones: "SDC • number"
+        ("transfer_external", "100000001234", "Main"),
+        ("partner", "100000001234", "Main"),
+        ("topup", "100000001234", None),
+        ("incoming_transfer", "100000001234", "Main"),  # money in: the "To" row is the owner's pocket
+        ("sadaqah", "100000001234", "Main"),
+        ("cashout", None, None),
+        ("card", None, None),
+        ("fee", None, None),
+        ("incoming_ewallet", None, None),
+    ],
+)
+def test_source_pocket(name, source, pocket):
+    t = parse_email(fixture(name)).transaction
+    assert (t.source_account, t.pocket) == (source, pocket)
+
+
+def test_qris_named_details():
+    t = parse_email(fixture("qris_named")).transaction
+    assert t.counterparty == "KEDAI CONTOH & DIMSUM"
+    assert t.own_account_last4 == "5678"
+
+
+def test_account_number():
+    assert account_number("SDC • 100000005678") == "100000005678"
+    assert account_number("100000001234") == "100000001234"
+    assert account_number("Pocket 2025 • 100000001234") == "100000001234"  # digits in the name don't count
+    assert account_number("Main") is None
+    assert account_number("12345") is None
+    assert account_number(None) is None
+
+
 def test_transfer_keeps_only_last4():
     t = parse_email(fixture("transfer_external")).transaction
     assert (t.counterparty, t.counterparty_bank, t.account_last4) == ("SITI RAHAYU", "BCA", "5678")
     assert t.pocket == "Main"
+    assert "2000005678" not in repr(t)  # never the other side's full number
 
 
 def test_card_uses_date_header():

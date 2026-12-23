@@ -37,7 +37,7 @@ connected account, the label that a filter puts Bank Jago's transaction emails u
 changes or deletes mail.</p>
 <h2>What it keeps</h2>
 <p>From each of those emails it keeps the transaction details (amount, date and time, merchant or
-counterparty, payment method and pocket) in a database on the owner's Cloudflare account. It also keeps
+counterparty, payment method, and the pocket with its account number) in a database on the owner's Cloudflare account. It also keeps
 a copy of each of those emails there, so that they can be read again if the parser changes, and the
 Google sign-in token that lets it read new mail.</p>
 <h2>Who sees it</h2>

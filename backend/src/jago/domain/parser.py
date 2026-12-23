@@ -5,7 +5,10 @@ Jago sends single-part ``text/html`` mails (no plain-text part). Most templates 
 fee, pocket top-up from an e-wallet) only have the amount inside a sentence.
 
 The parser is pure: give it the raw RFC 822 bytes, get back a ``ParseResult``.
-It never keeps full account numbers, card PANs, terminal IDs or merchant IDs.
+The one full number it keeps is the owner's own Jago pocket number (``source_account``,
+from the "From" row, or "To" for money in), so each transaction says which pocket it
+used. It never keeps the other side's full account number, card PANs, terminal IDs or
+merchant IDs.
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ from html.parser import HTMLParser
 
 from .models import JAKARTA, Direction, Method, ParsedTransaction
 
-PARSER_VERSION = "1"
+PARSER_VERSION = "2"
 JAGO_SENDER = "noreply@jago.com"
 JAGO_DOMAIN = "jago.com"
 
@@ -209,6 +212,19 @@ def split_account(value: str | None) -> tuple[str | None, str | None, str | None
     return value.strip(), None, None
 
 
+def account_number(value: str | None) -> str | None:
+    """The owner's own pocket number from ``SDC • 100000005678`` or a bare ``100000005678``.
+
+    Only the part after the bullet counts, so a name with digits in it is never taken for
+    the number. Runs shorter than six digits aren't account numbers.
+    """
+    if not value:
+        return None
+    part = value.rpartition("•")[2]
+    runs = re.findall(r"\d{6,}", part)
+    return max(runs, key=len) if runs else None
+
+
 def strip_merchant_id(name: str | None) -> str | None:
     """QRIS ``To`` is ``MERCHANT NAME 936009...``: drop the trailing merchant ID."""
     if not name:
@@ -365,13 +381,17 @@ def _qris(fields, text, groups, meta) -> ParsedTransaction:
     amount = _need(parse_amount(fields.get("amount")), "amount")
     when, from_header = _when(fields, meta, "transaction date")
     merchant = strip_merchant_id(fields.get("to")) or groups.get("merchant")
+    # Newer QRIS mails show a bare pocket number, older ones "SDC • 5056...".
+    pocket, _, own4 = split_account(fields.get("from"))
     return ParsedTransaction(
         method=Method.QRIS,
         direction=Direction.OUT,
         amount_idr=amount,
         occurred_at=when,
         counterparty=merchant,
-        own_account_last4=last4(fields.get("from")),
+        pocket=pocket,
+        own_account_last4=own4,
+        source_account=account_number(fields.get("from")),
         partner=fields.get("acquirer name"),
         merchant_location=fields.get("merchant location"),
         date_from_header=from_header,
@@ -393,6 +413,7 @@ def _transfer(fields, text, groups, meta) -> ParsedTransaction:
         account_last4=acct4,
         pocket=pocket,
         own_account_last4=own4,
+        source_account=account_number(fields.get("from")),
         date_from_header=from_header,
     )
 
@@ -409,6 +430,7 @@ def _partner(fields, text, groups, meta) -> ParsedTransaction:
         partner=fields.get("jago partner") or groups.get("partner"),
         pocket=pocket,
         own_account_last4=own4,
+        source_account=account_number(fields.get("source of fund")),
         date_from_header=from_header,
     )
 
@@ -424,6 +446,7 @@ def _topup(fields, text, groups, meta) -> ParsedTransaction:
         counterparty="E-wallet",
         account_last4=last4(fields.get("to")),
         own_account_last4=last4(fields.get("from")),
+        source_account=account_number(fields.get("from")),
         date_from_header=from_header,
     )
 
@@ -491,6 +514,7 @@ def _incoming(fields, text, groups, meta) -> ParsedTransaction:
             account_last4=acct4,
             pocket=pocket,
             own_account_last4=own4,
+            source_account=account_number(fields.get("to")),
             date_from_header=from_header,
         )
     m = _POCKET_IN_RE.search(text)
@@ -520,6 +544,7 @@ def _sadaqah(fields, text, groups, meta) -> ParsedTransaction:
         counterparty=fields.get("to") or "Sadaqah",
         pocket=pocket,
         own_account_last4=own4,
+        source_account=account_number(pocket_value),
         charity_category=fields.get("category"),
         date_from_header=from_header,
     )

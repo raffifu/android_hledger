@@ -1,0 +1,54 @@
+Authentication-Results: mx.google.com; dkim=pass header.i=@jago.com
+ header.s=mail header.b=AbCdEf12; spf=pass (google.com: domain of
+ bounces@mail03.jago.com designates 192.0.2.10 as permitted sender)
+ smtp.mailfrom=bounces@mail03.jago.com; dmarc=pass (p=NONE sp=NONE dis=NONE)
+ header.from=jago.com
+From: "Jago" <noreply@jago.com>
+To: <owner@example.com>
+Date: Sun, 04 Jan 2026 11:33:49 +0000
+Subject: You have made a payment to KEDAI CONTOH &amp; =?utf-8?q?DIMSUM?=
+ =?utf-8?q?=F0=9F=92=B8?=
+Message-Id: <qris-0002@smtp-relay.example.invalid>
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<!DOCTYPE html><html lang=3D"en"><head><title>Jago Mail</title>
+<style>.transfer-table-title{font-size:16px}</style></head><body><div class=
+=3D"purple-bg"><div class=3D"main">
+<div class=3D"header-jago"><a href=3D"https://example.invalid/"><img src=3D"h=
+ttps://example.invalid/logo.png" alt=3D"Jago"/></a></div>
+<div class=3D"body"><div class=3D"transfer"><p class=3D"transfer-title">Assal=
+amu&#39;alaikum BUDI SANTOSO,</p><p class=3D"transfer-paid">Thank you for tru=
+sting Jago! You have made a payment, and here are the details:</p><p></p><tab=
+le class=3D"transfer-rectangle"><tbody><tr><td><p class=3D"transfer-grey-font=
+">Transaction Summary</p></td><td>=C2=A0</td><td rowspan=3D"5"><img src=3D"ht=
+tps://example.invalid/chill.png"/></td></tr><tr><td valign=3D"top"><p class=
+=3D"transfer-table-title">From</p></td><td valign=3D"top"><p class=3D"transfe=
+r-table-content">SDC =E2=80=A2 100000005678</p></td></tr><tr><td valign=3D"to=
+p"><p class=3D"transfer-table-title">To</p></td><td valign=3D"top"><p class=
+=3D"transfer-table-content">KEDAI CONTOH &amp; DIMSUM 9360000000000000002</p>=
+</td></tr><tr><td valign=3D"top"><p class=3D"transfer-table-title">Amount</p>=
+</td><td valign=3D"top"><p class=3D"transfer-table-content">Rp 55.500</p></td=
+></tr><tr><td valign=3D"top"><p class=3D"transfer-table-title">Transaction Da=
+te</p></td><td valign=3D"top"><p class=3D"transfer-table-content">04 January =
+2026, 18:33 WIB</p></td></tr><tr><td valign=3D"top"><p class=3D"transfer-tabl=
+e-title">Transaction Status</p></td><td valign=3D"top"><p class=3D"transfer-t=
+able-content">Successful</p></td></tr><tr><td valign=3D"top"><p class=3D"tran=
+sfer-table-title">Acquirer Name</p></td><td valign=3D"top"><p class=3D"transf=
+er-table-content">Bank Contoh</p></td></tr><tr><td valign=3D"top"><p class=3D=
+"transfer-table-title">Merchant Location</p></td><td valign=3D"top"><p class=
+=3D"transfer-table-content">Jakarta</p></td></tr><tr><td valign=3D"top"><p cl=
+ass=3D"transfer-table-title">Terminal ID</p></td><td valign=3D"top"><p class=
+=3D"transfer-table-content">00000002</p></td></tr><tr><td valign=3D"top"><p c=
+lass=3D"transfer-table-title">Customer PAN</p></td><td valign=3D"top"><p clas=
+s=3D"transfer-table-content">9360000000000005678</p></td></tr><tr><td valign=
+=3D"top"><p class=3D"transfer-table-title">Tip Amount</p></td><td valign=3D"t=
+op"><p class=3D"transfer-table-content">Rp 0</p></td></tr></tbody></table></d=
+iv><div class=3D"closing-tagline"><p>From saving, transacting, to investing, =
+do it all your way.</p></div></div>
+<div class=3D"footer-contactus"><div class=3D"h4">Need help?</div><div>You ca=
+n contact Tanya Jago at 1500 746.</div></div>
+<div class=3D"footer-jago-netral"><span>PT Bank Jago Tbk is licensed and supe=
+rvised by Financial Services Authority (OJK).</span></div>
+</div></div></body></html>

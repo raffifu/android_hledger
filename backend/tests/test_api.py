@@ -132,6 +132,7 @@ def test_full_flow(env):
 
     queue = client.get("/queue", headers=owner).json()
     assert len(queue["items"]) == 2 and {c["name"] for c in queue["categories"]} >= {"Food", "Home"}
+    assert all("source_account" in i for i in queue["items"])
     since = queue["now"]
     inbox = client.get("/transactions/inbox", headers=owner).json()
     assert len(inbox) == 1 and inbox[0]["amount_idr"] == 45000

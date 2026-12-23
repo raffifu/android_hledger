@@ -101,7 +101,7 @@ uv run pywrangler login
 uv run pywrangler d1 create jago           # put the database_id in wrangler.toml
 uv run pywrangler kv namespace create KV   # put the id in wrangler.toml
 uv run pywrangler r2 bucket create jago-raw-mail
-uv run pywrangler d1 migrations apply jago --remote   # 0001 to 0003
+uv run pywrangler d1 migrations apply jago --remote   # 0001 to 0004
 ```
 
 Fill in the `[vars]` in `wrangler.toml`: `PUBLIC_URL`, `PUBSUB_TOPIC`,
