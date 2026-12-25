@@ -45,23 +45,27 @@ data class JagoCategory(
 @Serializable
 data class JagoQueue(val now: String, val items: List<JagoTxn>, val categories: List<JagoCategory>)
 
+/** What the Worker answers once the app has traded its sign-in code: this phone's own token. */
 @Serializable
-data class JagoPaired(val token: String, @SerialName("user_id") val userId: String, val role: String? = null)
+data class JagoSignedIn(val token: String, @SerialName("user_id") val userId: String, val email: String? = null)
 
+/** One of the signed-in person's phones. The id is the start of the token's hash, never the token. */
 @Serializable
-data class JagoInvite(val code: String, @SerialName("expires_at") val expiresAt: String)
+data class JagoDevice(val id: String, val name: String? = null, @SerialName("created_at") val createdAt: String, val current: Boolean = false)
 
 class JagoHttpError(val status: Int, message: String) : IOException(message)
 
 /** The Worker's routes the plugin uses. An interface so tests can stand in for the network. */
 interface JagoApi {
-    suspend fun pair(code: String, deviceName: String): JagoPaired
+    /** Trades the one-time code from the browser and this sign-in's PKCE verifier for a token. */
+    suspend fun token(code: String, verifier: String, deviceName: String): JagoSignedIn
     suspend fun unpair()
     suspend fun setPush(endpoint: String?)
     suspend fun queue(since: String?): JagoQueue
     suspend fun categorize(id: String, categoryId: String, version: Int)
     suspend fun written(id: String, skipped: Boolean)
-    suspend fun invite(role: String): JagoInvite
+    suspend fun devices(): List<JagoDevice>
+    suspend fun removeDevice(id: String)
 }
 
 /** Plain HttpURLConnection, so nothing beyond Android itself is needed. HTTPS only. */
@@ -101,8 +105,11 @@ class HttpJagoApi(baseUrl: String, private val token: String?) : JagoApi {
 
     private fun str(s: String?) = if (s == null) "null" else kotlinx.serialization.json.JsonPrimitive(s).toString()
 
-    override suspend fun pair(code: String, deviceName: String): JagoPaired =
-        json.decodeFromString(JagoPaired.serializer(), call("POST", "/pair", """{"code":${str(code.trim())},"device_name":${str(deviceName.take(60))}}""", auth = false))
+    override suspend fun token(code: String, verifier: String, deviceName: String): JagoSignedIn =
+        json.decodeFromString(
+            JagoSignedIn.serializer(),
+            call("POST", "/auth/token", """{"code":${str(code)},"code_verifier":${str(verifier)},"device_name":${str(deviceName.take(60))}}""", auth = false),
+        )
 
     override suspend fun unpair() { call("DELETE", "/devices/me") }
 
@@ -119,8 +126,10 @@ class HttpJagoApi(baseUrl: String, private val token: String?) : JagoApi {
         call("POST", "/transactions/${enc(id)}/written", """{"skipped":$skipped}""")
     }
 
-    override suspend fun invite(role: String): JagoInvite =
-        json.decodeFromString(JagoInvite.serializer(), call("POST", "/invites", """{"role":${str(role)}}"""))
+    override suspend fun devices(): List<JagoDevice> =
+        json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(JagoDevice.serializer()), call("GET", "/devices"))
+
+    override suspend fun removeDevice(id: String) { call("DELETE", "/devices/${enc(id)}") }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 }

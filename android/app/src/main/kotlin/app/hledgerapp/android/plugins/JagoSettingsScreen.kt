@@ -1,6 +1,5 @@
 package app.hledgerapp.android.plugins
 
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +29,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,6 +49,7 @@ import app.hledgerapp.model.AddOutcome
 import app.hledgerapp.model.LedgerApp
 import app.hledgerapp.plugins.PluginHost
 import app.hledgerapp.plugins.jago.JagoConfig
+import app.hledgerapp.plugins.jago.JagoDevice
 import app.hledgerapp.plugins.jago.JagoMapper
 import app.hledgerapp.plugins.jago.JagoPlugin
 import app.hledgerapp.plugins.jago.JagoPush
@@ -66,7 +67,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 
-/** Settings > Plugins > Jago: pairing, instant alerts through ntfy, the account map, and invites. */
+/** Settings > Plugins > Jago: Google sign-in, your phones, instant alerts through ntfy, and the account map. */
 @Composable
 fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
     val s = Ledger.strings
@@ -83,10 +84,10 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
     val problems by host.problems.collectAsState()
     val scope = rememberCoroutineScope()
     var url by remember { mutableStateOf(cfg.url.ifBlank { "https://" }) }
-    var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var invite by remember { mutableStateOf<String?>(null) }
+    var devices by remember { mutableStateOf<List<JagoDevice>>(emptyList()) }
+    val signIn by JagoAuth.state.collectAsState()
     var picking by remember { mutableStateOf<Pair<String, (String) -> Unit>?>(null) }
     var naming by remember { mutableStateOf<String?>(null) }
     val today = LocalDate.now(ui.zone)
@@ -100,6 +101,18 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
         }
     }
 
+    // The browser came back: show the outcome, and on success ask for notifications (category buttons come as them).
+    LaunchedEffect(signIn) {
+        when (val st = signIn) {
+            is JagoAuth.State.Done -> { rev++; ui.requestNotifications { }; JagoAuth.clear() }
+            is JagoAuth.State.Failed -> { error = st.message; rev++; JagoAuth.clear() }
+            else -> {}
+        }
+    }
+    LaunchedEffect(paired, rev) {
+        devices = if (paired) runCatching { plugin.devices(storage) }.getOrDefault(devices) else emptyList()
+    }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         BackHeader("Jago", onBack = onBack)
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -109,17 +122,13 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
 
             if (!paired) {
                 OutlinedTextField(url, { url = it.trim() }, label = { Text(s.jagoWorkerUrl) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(code, { code = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(12) }, label = { Text(s.pairingCode) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text(s.pairHelp, color = c.fg2, style = MaterialTheme.typography.bodySmall)
-                PrimaryButton(s.pair, {
-                    work {
-                        plugin.pair(storage, url, code, Build.MODEL ?: "Phone")
-                        code = ""
-                        // Category buttons come as notifications, so ask now if they're off.
-                        ui.requestNotifications { }
-                        host.syncAll()
-                    }
-                }, enabled = url.startsWith("https://") && url.length > 10 && code.length >= 6, busy = busy)
+                Text(s.signInHelp, color = c.fg2, style = MaterialTheme.typography.bodySmall)
+                if (signIn == JagoAuth.State.Working) Text(s.signingIn, color = c.fg2, style = MaterialTheme.typography.bodySmall)
+                PrimaryButton(s.signInWithGoogle, {
+                    error = null
+                    // The browser comes back through JagoAuthActivity; the outcome arrives in JagoAuth.state.
+                    try { JagoAuth.start(context, url) } catch (e: Exception) { error = e.message ?: e.javaClass.simpleName }
+                }, enabled = url.startsWith("https://") && url.length > 10, busy = busy || signIn == JagoAuth.State.Working)
             }
             if (paired) {
 
@@ -129,19 +138,36 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
                         Text("JG", color = c.fg, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(s.pairedAs(cfg.role ?: "?"), style = MaterialTheme.typography.titleSmall)
+                        Text(cfg.email?.let { s.signedInAs(it) } ?: s.signedIn, style = MaterialTheme.typography.titleSmall)
                         Mono(cfg.url, size = 12)
                         if (cfg.lastSync > 0) Text(s.pluginLastChecked(Fmt.time(Instant.ofEpochMilli(cfg.lastSync), ui.zone, today, s)), color = c.fg2, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    SecondaryButton(s.unpair) {
+                    SecondaryButton(s.signOut) {
                         work {
                             runCatching { JagoPush.unregister(context) }
                             plugin.unpair(storage)
                         }
                     }
                     TonalButton(s.checkNow) { work { host.syncAll() } }
+                }
+            }
+
+            // Your phones: every phone signed in with this Google account; Remove signs one out at once.
+            if (devices.size > 1) {
+                Card {
+                    Text(s.yourPhones, style = MaterialTheme.typography.titleSmall)
+                    for (d in devices) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(if (d.current) s.thisPhone else (d.name ?: "?"), style = MaterialTheme.typography.bodyMedium)
+                                val since = runCatching { Fmt.time(OffsetDateTime.parse(d.createdAt).toInstant(), ui.zone, today, s) }.getOrDefault(d.createdAt)
+                                Text(s.signedInSince(since), color = c.fg2, style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (!d.current) TextButton(onClick = { work { plugin.removeDevice(storage, d.id) } }) { Text(s.removePhone) }
+                        }
+                    }
                 }
             }
 
@@ -245,19 +271,6 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
                 }
             }
 
-            if (cfg.role == "owner") {
-                Card {
-                    Text(s.inviteFamily, style = MaterialTheme.typography.titleSmall)
-                    invite?.let { Text(it) }
-                    TonalButton(s.inviteFamily) {
-                        work {
-                            val inv = plugin.invite(storage, "editor")
-                            val until = runCatching { Fmt.time(OffsetDateTime.parse(inv.expiresAt).toInstant(), ui.zone, today, s) }.getOrDefault(inv.expiresAt)
-                            invite = s.inviteCode(inv.code, until)
-                        }
-                    }
-                }
-            }
             }
         }
     }

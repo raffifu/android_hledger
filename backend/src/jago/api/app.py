@@ -1,21 +1,21 @@
-"""HTTP API used by the Ledger app's Jago plugin, Pub/Sub and the one-time Gmail and phone setup."""
+"""HTTP API used by the Ledger app's Jago plugin, Pub/Sub, and each person's Google sign-in in the browser."""
 
 
 import base64
 import hmac
 import html
 import logging
-import secrets
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
-from ..application.services import AppError, Session, month_range
-from ..domain.models import Category, Member, Role, Transaction
+from ..application.services import AppError, Session, is_allowed, month_range
+from ..domain.models import Category, Transaction
 from ..infrastructure.container import Container
 from ..infrastructure.google import GmailClient, GoogleError, StaticToken
 from ..infrastructure.jwt import InvalidToken
@@ -75,17 +75,6 @@ class CategoryOut(BaseModel):
         return CategoryOut(**{k: getattr(c, k) for k in CategoryOut.model_fields})
 
 
-class MemberOut(BaseModel):
-    user_id: str
-    display_name: str | None
-    role: str
-    notify: bool
-
-    @staticmethod
-    def of(m: Member) -> "MemberOut":
-        return MemberOut(user_id=m.user_id, display_name=m.display_name, role=m.role.value, notify=m.notify)
-
-
 class MeOut(BaseModel):
     user_id: str
     email: str | None
@@ -106,15 +95,23 @@ class PushIn(BaseModel):
     endpoint: str | None = Field(default=None, max_length=2048)
 
 
-class PairIn(BaseModel):
-    code: str = Field(min_length=4, max_length=32)
+class TokenIn(BaseModel):
+    code: str = Field(min_length=16, max_length=128)
+    code_verifier: str = Field(min_length=43, max_length=128)
     device_name: str | None = Field(default=None, max_length=60)
 
 
-class PairOut(BaseModel):
+class TokenOut(BaseModel):
     token: str
     user_id: str
-    role: str | None
+    email: str | None
+
+
+class DeviceOut(BaseModel):
+    id: str
+    name: str | None
+    created_at: datetime
+    current: bool
 
 
 class WrittenIn(BaseModel):
@@ -127,20 +124,6 @@ class QueueOut(BaseModel):
     now: datetime
     items: list[TransactionOut]
     categories: list[CategoryOut]
-
-
-class InviteIn(BaseModel):
-    role: Role = Role.EDITOR
-
-
-class InviteOut(BaseModel):
-    code: str
-    expires_at: datetime
-
-
-class MemberPatch(BaseModel):
-    role: Role | None = None
-    notify: bool | None = None
 
 
 class CategoryIn(BaseModel):
@@ -174,10 +157,10 @@ def create_app(get_container: ContainerFactory) -> FastAPI:
 
     async def session(c: C, authorization: Annotated[str | None, Header()] = None) -> Session:
         if not authorization or not authorization.lower().startswith("bearer "):
-            raise HTTPException(401, "Pair this phone first.")
-        s = await c.members.session_for_token(authorization[7:].strip())
+            raise HTTPException(401, "Sign in on this phone first.")
+        s = await c.auth.session_for_token(authorization[7:].strip())
         if s is None:
-            raise HTTPException(401, "This phone's token isn't valid any more. Pair it again.")
+            raise HTTPException(401, "This phone isn't signed in any more. Sign in again.")
         return s
 
     S = Annotated[Session, Depends(session)]
@@ -211,18 +194,21 @@ def create_app(get_container: ContainerFactory) -> FastAPI:
             role=s.member.role.value if s.member else None,
         )  # fmt: skip
 
-    @app.post("/pair", response_model=PairOut, status_code=201)
-    async def pair(body: PairIn, c: C):
-        token, s = await c.members.pair(body.code, body.device_name)
-        return PairOut(token=token, user_id=s.user.id, role=s.member.role.value if s.member else None)
-
     @app.put("/devices/me/push", status_code=204)
     async def set_push(body: PushIn, s: S, c: C):
-        await c.members.set_push_endpoint(s, body.endpoint)
+        await c.auth.set_push_endpoint(s, body.endpoint)
 
     @app.delete("/devices/me", status_code=204)
-    async def unpair(s: S, c: C):
-        await c.members.unpair(s)
+    async def sign_out(s: S, c: C):
+        await c.auth.unpair(s)
+
+    @app.get("/devices", response_model=list[DeviceOut])
+    async def devices(s: S, c: C):
+        return [DeviceOut(**d) for d in await c.auth.devices(s)]
+
+    @app.delete("/devices/{device_id}", status_code=204)
+    async def remove_device(device_id: str, s: S, c: C):
+        await c.auth.remove_device(s, device_id)
 
     @app.get("/queue", response_model=QueueOut)
     async def queue(s: S, c: C, since: datetime | None = None, limit: int = 200):
@@ -272,23 +258,6 @@ def create_app(get_container: ContainerFactory) -> FastAPI:
     async def update_category(category_id: str, body: CategoryPatch, s: S, c: C):
         return CategoryOut.of(await c.categories.update(s, category_id, **body.model_dump()))
 
-    @app.get("/members", response_model=list[MemberOut])
-    async def members(s: S, c: C):
-        return [MemberOut.of(m) for m in await c.members.members(s)]
-
-    @app.patch("/members/{user_id}", status_code=204)
-    async def update_member(user_id: str, body: MemberPatch, s: S, c: C):
-        await c.members.update_member(s, user_id, body.role, body.notify)
-
-    @app.delete("/members/{user_id}", status_code=204)
-    async def remove_member(user_id: str, s: S, c: C):
-        await c.members.remove_member(s, user_id)
-
-    @app.post("/invites", response_model=InviteOut, status_code=201)
-    async def create_invite(body: InviteIn, s: S, c: C):
-        code, expires = await c.members.create_invite(s, body.role)
-        return InviteOut(code=code, expires_at=expires)
-
     @app.get("/summary")
     async def summary(s: S, c: C, month: Annotated[str, Query(pattern=r"^\d{4}-\d{2}$")]) -> dict[str, Any]:
         return await c.reports.summary(s, month)
@@ -322,7 +291,7 @@ def create_app(get_container: ContainerFactory) -> FastAPI:
             email = (decode_pubsub_data(await request.json()) or {}).get("emailAddress")
         except (ValueError, AttributeError, TypeError):
             pass  # an unreadable body still means "something changed": sync every account
-        if isinstance(email, str) and await c.repo.gmail_account(c.settings.ledger_id, email):
+        if isinstance(email, str) and await c.repo.gmail_account(email):
             await c.sync(email)
         else:
             await c.sync()
@@ -337,74 +306,95 @@ def create_app(get_container: ContainerFactory) -> FastAPI:
     async def admin_gmail_accounts(c: C, x_admin_token: Annotated[str | None, Header()] = None) -> list[dict]:
         require_admin(c, x_admin_token)
         keep = ("email", "connected_at", "last_sync_at", "last_error", "watch_expires_at")
-        return [{k: a.get(k) for k in keep} for a in await c.repo.gmail_accounts(c.settings.ledger_id)]
+        return [{k: a.get(k) for k in keep} for a in await c.repo.gmail_accounts()]
 
     @app.delete("/admin/gmail/{email}", status_code=204)
     async def admin_gmail_disconnect(c: C, email: str, x_admin_token: Annotated[str | None, Header()] = None):
         require_admin(c, x_admin_token)
-        if not await c.repo.remove_gmail_account(c.settings.ledger_id, email):
+        if not await c.repo.remove_gmail_account(email):
             raise HTTPException(404, "No such Gmail account.")
         await c.oauth.forget(email)
         return Response(status_code=204)
 
-    # --------------------------------------------------------------------- pairing the owner's phone
+    # --------------------------------------------------------------------- sign-in in the browser
 
-    @app.post("/admin/pairing-code", response_model=InviteOut, status_code=201)
-    async def admin_pairing_code(c: C, x_admin_token: Annotated[str | None, Header()] = None):
-        require_admin(c, x_admin_token)
-        code, expires = await c.members.create_pairing_code()
-        return InviteOut(code=code, expires_at=expires)
-
-    @app.get("/setup/pair", response_class=HTMLResponse)
-    async def setup_pair(c: C, token: str):
-        require_admin(c, token)
-        code, expires = await c.members.create_pairing_code()
-        return HTMLResponse(
-            "<!doctype html><meta name=viewport content='width=device-width'>"
-            "<p>In the Ledger app: Settings &gt; Plugins &gt; Jago &gt; Pair, enter this code within 15 minutes:</p>"
-            f"<p style='font:2em monospace;letter-spacing:.2em'>{code}</p><p>It works once.</p>",
-            headers={"cache-control": "no-store"},
+    @app.get("/auth/start")
+    async def auth_start(c: C, code_challenge: str = "", state: str = "", code_challenge_method: str = "S256"):
+        """Opened by the app in a Custom Tab. Sends the browser to Google; the app's PKCE challenge waits here."""
+        if code_challenge_method != "S256":
+            raise HTTPException(400, "Only S256 sign-in challenges are accepted.")
+        google_state, verifier = await c.auth.start(state, code_challenge)
+        return RedirectResponse(
+            c.oauth.consent_url(google_state, verifier), status_code=302, headers={"cache-control": "no-store"}
         )
 
-    # --------------------------------------------------------------------- one-time Gmail connection
+    @app.get("/auth/google/callback")
+    async def auth_callback(c: C, state: str = "", code: str | None = None, error: str | None = None):
+        """Google sends the browser here. Checks who signed in, connects their Gmail, and hands the app a code."""
+        req = await c.auth.claim(state) if state else None
+        if req is None:
+            return message_page("This sign-in has expired or was already used. Start again from the Ledger app.", 400)
 
-    @app.get("/setup/google/start")
-    async def google_start(c: C, token: str, email: str | None = None):
-        """Connects a Gmail account. Open it once per account; ``email`` only pre-fills Google's account picker."""
-        require_admin(c, token)
-        state = secrets.token_urlsafe(24)
-        await c.kv.put("oauth_state:" + state, "1", 600)
-        return RedirectResponse(c.oauth.consent_url(state, email), status_code=302)
+        def back(**query: str) -> str:
+            return APP_REDIRECT + "?" + urlencode({**query, "state": req["app_state"]})
 
-    @app.get("/setup/google/callback", response_class=HTMLResponse)
-    async def google_callback(c: C, state: str, code: str | None = None, error: str | None = None):
-        if not await c.kv.get("oauth_state:" + state):
-            raise HTTPException(400, "This setup link has expired. Start again.")
-        await c.kv.delete("oauth_state:" + state)
         if error or not code:
-            return HTMLResponse("<p>Gmail access was not granted.</p>", status_code=400)
-        tokens = await c.oauth.exchange_code(code)
-        probe = GmailClient(c.http, StaticToken(tokens["access_token"]), "", c.config.pubsub_topic)
-        email = (await probe.profile_email()).lower()
-        if c.config.owner_emails and email not in {e.lower() for e in c.config.owner_emails}:
-            raise HTTPException(403, "That Gmail account isn't in OWNER_EMAILS.")
-        label_id = await probe.label_id_for(c.config.gmail_label)
+            return message_page("Google sign-in was cancelled.", 400, back(error="cancelled"))
+        try:
+            tokens = await c.oauth.exchange_code(code, req["google_verifier"])
+            claims = await c.verifier.google_id_token(tokens["id_token"], c.config.google_client_id)
+        except (GoogleError, InvalidToken) as e:
+            log.warning("sign-in failed: %s", e)
+            return message_page("Google sign-in didn't finish. Try again from the app.", 400, back(error="google"))
+        email = str(claims["email"]).lower()
+        if not is_allowed(c.settings, email):
+            return message_page(
+                f"{email} isn't allowed to use this Worker. Sign in with your own allowed Google account.",
+                403, back(error="not_allowed"),
+            )  # fmt: skip
+        try:
+            probe = GmailClient(c.http, StaticToken(tokens["access_token"]), "", c.config.pubsub_topic)
+            if (await probe.profile_email()).lower() != email:
+                return message_page("Google returned a different Gmail account. Try again.", 400, back(error="google"))
+            label_id = await probe.label_id_for(c.config.gmail_label)
+        except GoogleError as e:
+            log.warning("sign-in Gmail check failed: %s", e)
+            return message_page("Couldn't read your Gmail labels. Try again.", 502, back(error="google"))
         if label_id is None:
-            raise HTTPException(400, f"No Gmail label named {c.config.gmail_label!r} in that account.")
+            return message_page(
+                f"Your Gmail has no label named {c.config.gmail_label!r}. Make the Jago filter first (see SETUP.md).",
+                400, back(error="no_label"),
+            )  # fmt: skip
         await c.oauth.save(email, tokens)
-        await c.categories.ensure_ledger()
-        await c.repo.save_gmail_account(c.settings.ledger_id, email, label_id, c.clock.now())
-        result = await c.sync(email)
-        accounts = [a["email"] for a in await c.repo.gmail_accounts(c.settings.ledger_id)]
-        listed = "".join(f"<li>{html.escape(a)}</li>" for a in accounts)
-        return HTMLResponse(
-            f"<p>Gmail connected. First sync: {html.escape(str(result.get('status')))}.</p>"
-            f"<p>Connected accounts:</p><ul>{listed}</ul>"
-            "<p>To add another account, open the setup link again and pick it.</p>",
-            headers={"cache-control": "no-store"},
+        user, ledger = await c.auth.sign_in(str(claims["sub"]), email)
+        await c.repo.save_gmail_account(ledger, email, label_id, c.clock.now())
+        app_code = await c.auth.issue_app_code(user.id, req["app_challenge"])
+        # The cron starts the Gmail watch within two minutes; nothing else to do in the browser.
+        return RedirectResponse(back(code=app_code), status_code=302, headers={"cache-control": "no-store"})
+
+    @app.post("/auth/token", response_model=TokenOut)
+    async def auth_token(body: TokenIn, c: C):
+        """The app trades the one-time code and its PKCE verifier for this phone's own token."""
+        token, s = await c.auth.redeem(body.code, body.code_verifier, body.device_name)
+        return JSONResponse(
+            TokenOut(token=token, user_id=s.user.id, email=s.user.email).model_dump(), headers={"cache-control": "no-store"}
         )
 
     return app
+
+
+APP_REDIRECT = "app.hledgerapp://jago-auth"
+
+
+def message_page(text: str, status: int, back_to_app: str | None = None) -> HTMLResponse:
+    """A small page for the end of a sign-in that didn't go through, with a way back to the app."""
+    link = f"<p><a href='{html.escape(back_to_app)}'>Back to the Ledger app</a></p>" if back_to_app else ""
+    return HTMLResponse(
+        "<!doctype html><meta name=viewport content='width=device-width'>"
+        f"<p>{html.escape(text)}</p>{link}",
+        status_code=status,
+        headers={"cache-control": "no-store"},
+    )
 
 
 def decode_pubsub_data(body: dict[str, Any]) -> dict[str, Any]:

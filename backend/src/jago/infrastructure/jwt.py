@@ -1,6 +1,6 @@
-"""RS256 JWTs: verifying the OIDC token Pub/Sub attaches to each Gmail push (issuer accounts.google.com).
+"""RS256 JWTs from Google: the OIDC token Pub/Sub attaches to each Gmail push, and the ID token of a sign-in.
 
-Phones don't use JWTs: they pair once and send their own random token (see ``MemberService.pair``).
+Phones don't use JWTs: after signing in they send their own random token (see ``AuthService.redeem``).
 
 The RSA maths goes through the ``Crypto`` port (WebCrypto in the Worker), and the
 public keys are cached in KV for as long as Google's Cache-Control allows.
@@ -91,6 +91,13 @@ class TokenVerifier:
         if float(payload.get("iat", now)) > now + self.leeway:
             raise InvalidToken("issued in the future")
         return payload
+
+    async def google_id_token(self, token: str, client_id: str) -> dict[str, Any]:
+        """The ID token from Google's code exchange: signed by Google, for this client, with a verified email."""
+        claims = await self.verify(token, GOOGLE_JWKS, {"https://accounts.google.com", "accounts.google.com"}, client_id)
+        if not claims.get("sub") or not claims.get("email") or claims.get("email_verified") is not True:
+            raise InvalidToken("Google didn't confirm this account's email address")
+        return claims
 
     async def pubsub_push(self, token: str, audience: str, service_account: str) -> dict[str, Any]:
         claims = await self.verify(token, GOOGLE_JWKS, {"https://accounts.google.com", "accounts.google.com"}, audience)

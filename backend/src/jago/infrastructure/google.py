@@ -7,6 +7,7 @@ the free plan's 50 subrequests per invocation.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Any
@@ -18,6 +19,9 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+# Sign-in and Gmail in one trip: who you are (openid, email) and read-only access to your Jago label.
+SIGN_IN_SCOPES = f"openid email {GMAIL_SCOPE}"
+GOOGLE_ISSUERS = {"https://accounts.google.com", "accounts.google.com"}
 
 
 
@@ -42,33 +46,42 @@ class GoogleError(Exception):
         self.status = status
 
 
+def pkce_s256(verifier: str) -> str:
+    return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode()
+
+
 def _form(data: dict[str, str]) -> tuple[dict[str, str], str]:
     return {"content-type": "application/x-www-form-urlencoded"}, urlencode(data)
 
 
 class GoogleOAuth:
-    """Authorization-code flow for Gmail. Each connected account keeps its refresh token in KV."""
+    """Authorization-code flow with PKCE: signs a person in and connects their Gmail.
+
+    Each connected account keeps its refresh token in KV. Google's tokens never leave the Worker.
+    """
 
     def __init__(self, http: Http, kv: KeyValue, client_id: str, client_secret: str, redirect_uri: str):
         self.http, self.kv = http, kv
         self.client_id, self.client_secret, self.redirect_uri = client_id, client_secret, redirect_uri
 
-    def consent_url(self, state: str, login_hint: str | None = None) -> str:
+    def consent_url(self, state: str, code_verifier: str, login_hint: str | None = None) -> str:
         params = {
             "client_id": self.client_id,
             "redirect_uri": self.redirect_uri,
             "response_type": "code",
-            "scope": GMAIL_SCOPE,
+            "scope": SIGN_IN_SCOPES,
             "access_type": "offline",
             "prompt": "consent select_account",  # always return a refresh token; let you pick the account
             "include_granted_scopes": "false",
             "state": state,
+            "code_challenge": pkce_s256(code_verifier),
+            "code_challenge_method": "S256",
         }
         if login_hint:
             params["login_hint"] = login_hint
         return AUTH_URL + "?" + urlencode(params)
 
-    async def exchange_code(self, code: str) -> dict[str, Any]:
+    async def exchange_code(self, code: str, code_verifier: str) -> dict[str, Any]:
         """Returns Google's token response. Nothing is stored until ``save`` knows whose it is."""
         headers, body = _form(
             {
@@ -77,6 +90,7 @@ class GoogleOAuth:
                 "client_secret": self.client_secret,
                 "redirect_uri": self.redirect_uri,
                 "grant_type": "authorization_code",
+                "code_verifier": code_verifier,
             }
         )
         resp = await self.http.request("POST", TOKEN_URL, headers, body)
@@ -87,6 +101,8 @@ class GoogleOAuth:
             raise GoogleError("code exchange (Gmail read access was not granted)", 400)
         if not data.get("refresh_token"):
             raise GoogleError("code exchange (no refresh token)", 400)
+        if not data.get("id_token"):
+            raise GoogleError("code exchange (no ID token)", 400)
         return data
 
     async def save(self, email: str, tokens: dict[str, Any]) -> None:

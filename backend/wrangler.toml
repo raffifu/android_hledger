@@ -10,9 +10,9 @@ crons = ["*/2 * * * *"]
 
 [vars]
 # Personal values are secrets, so they stay out of git (`uv run pywrangler secret put NAME`):
-#   OWNER_EMAILS         the Gmail addresses whose Jago mails are read, comma separated; only they can be connected
-#   OWNER_NAMES          your name exactly as Jago prints it, so transfers to your own accounts count as internal
-#   OWNER_ACCOUNT_LAST4  last 4 digits of your own accounts at other banks, comma separated (optional)
+#   ALLOWED_EMAILS       the Google accounts that may sign in, comma separated (OWNER_EMAILS is still read if unset)
+#   OWNER_NAMES          names exactly as Jago prints them; "email=NAME" counts only in that person's own ledger
+#   OWNER_ACCOUNT_LAST4  last 4 digits of your own accounts at other banks (optional), same "email=1234" form
 # "asset": cash withdrawals go to assets:cash. "spending": they ask for a category.
 CASH_MODE = "asset"
 # Mails parsed per request. Keep it at 1 on the free plan (10 ms CPU per request).

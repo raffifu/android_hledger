@@ -8,9 +8,9 @@ from typing import Any
 
 from ..application.ports import BlobStore, Clock, Crypto, Database, Http, KeyValue
 from ..application.services import (
+    AuthService,
     CategoryService,
     IngestService,
-    MemberService,
     ReportService,
     Settings,
     SyncService,
@@ -30,7 +30,9 @@ log = logging.getLogger("jago.sync")
 class Config:
     """Plain values from Worker vars and secrets (see wrangler.toml and the README)."""
 
-    owner_emails: list[str]
+    # The Google accounts that can sign in (ALLOWED_EMAILS, or OWNER_EMAILS from before sign-in).
+    allowed_emails: list[str]
+    # Plain entries count for everyone; "email=VALUE" entries only for that person's own ledger.
     owner_names: list[str]
     owner_account_last4: list[str]
     cash_mode: CashMode
@@ -55,7 +57,7 @@ class Config:
 
         public = (get("PUBLIC_URL") or "").rstrip("/")
         return Config(
-            owner_emails=lst("OWNER_EMAILS"),
+            allowed_emails=lst("ALLOWED_EMAILS") or lst("OWNER_EMAILS"),
             owner_names=lst("OWNER_NAMES"),
             owner_account_last4=lst("OWNER_ACCOUNT_LAST4"),
             cash_mode=CashMode(get("CASH_MODE") or "asset"),
@@ -72,6 +74,19 @@ class Config:
         )
 
 
+def split_per_person(entries: list[str]) -> tuple[list[str], dict[str, list[str]]]:
+    """``["BUDI", "siti@example.com=SITI AMINAH"]`` → (["BUDI"], {"siti@example.com": ["SITI AMINAH"]})."""
+    shared: list[str] = []
+    own: dict[str, list[str]] = {}
+    for entry in entries:
+        email, sep, value = entry.partition("=")
+        if sep and "@" in email and value.strip():
+            own.setdefault(email.strip().lower(), []).append(value.strip())
+        else:
+            shared.append(entry)
+    return shared, own
+
+
 class Container:
     def __init__(
         self,
@@ -84,19 +99,25 @@ class Container:
         clock: Clock,
     ):
         self.config, self.kv, self.http, self.crypto, self.clock = config, kv, http, crypto, clock
+        names, names_by_email = split_per_person(config.owner_names)
+        last4, last4_by_email = split_per_person(config.owner_account_last4)
         self.settings = Settings(
-            owner_emails=config.owner_emails,
-            owner=OwnerProfile(names=config.owner_names, own_account_last4=config.owner_account_last4),
+            allowed_emails=[e.lower() for e in config.allowed_emails],
+            owner=OwnerProfile(names=names, own_account_last4=last4),
+            owners_by_email={
+                e: OwnerProfile(names=names_by_email.get(e, []), own_account_last4=last4_by_email.get(e, []))
+                for e in set(names_by_email) | set(last4_by_email)
+            },
             cash_mode=config.cash_mode,
             mails_per_run=config.mails_per_run,
         )
         self.repo = Repository(db)
         self.verifier = TokenVerifier(crypto, JwksCache(http, kv, clock), clock)
         self.oauth = GoogleOAuth(
-            http, kv, config.google_client_id, config.google_client_secret, config.public_url + "/setup/google/callback"
+            http, kv, config.google_client_id, config.google_client_secret, config.public_url + "/auth/google/callback"
         )
         notifier = UnifiedPushNotifier(http, config.push_hosts)
-        self.members = MemberService(self.repo, clock, self.settings, config.push_hosts)
+        self.auth = AuthService(self.repo, clock, self.settings, config.push_hosts)
         self.categories = CategoryService(self.repo, clock, self.settings)
         self.ingest = IngestService(self.repo, clock, self.settings, blobs, notifier)
         self.transactions = TransactionService(self.repo, clock, self.settings, notifier)
@@ -108,8 +129,8 @@ class Container:
         return SyncService(self.repo, self.clock, self.settings, gmail, self.ingest, email)
 
     async def sync_services(self, email: str | None = None) -> list[SyncService]:
-        """One per connected Gmail account, or only ``email``'s when it is connected."""
-        accounts = await self.repo.gmail_accounts(self.settings.ledger_id)
+        """One per connected Gmail account in every ledger, or only ``email``'s when it is connected."""
+        accounts = await self.repo.gmail_accounts()
         if email:
             accounts = [a for a in accounts if a["email"] == email.lower()]
         return [self.sync_service_for(a) for a in accounts]
@@ -128,7 +149,9 @@ class Container:
                 budget = max(0, budget - sum(result.get("processed", {}).values()))
             except GoogleError as e:
                 log.error("sync of %s failed: %s", sync.email, e)
-                await self.repo.update_sync_state(self.settings.ledger_id, sync.email, None, self.clock.now(), str(e))
+                account = await self.repo.gmail_account(sync.email)
+                if account:
+                    await self.repo.update_sync_state(account["ledger_id"], sync.email, None, self.clock.now(), str(e))
                 result = {"status": "error", "error": str(e)}
             accounts[sync.email] = result
         ok = all(r.get("status") == "ok" for r in accounts.values())

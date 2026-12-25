@@ -16,7 +16,10 @@ data class PendingWritten(val id: String, val skipped: Boolean, val categoryId: 
 @Serializable
 data class JagoConfig(
     val url: String = "",
+    /** Left from code pairing; unused since Google sign-in. */
     val role: String? = null,
+    /** The Google account this phone is signed in with. Its own ledger is the only one it sees. */
+    val email: String? = null,
     /** The Worker's `now` from the last queue read, passed back as `since`. */
     val since: String? = null,
     val lastFullSync: Long = 0,

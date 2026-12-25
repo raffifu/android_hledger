@@ -15,6 +15,7 @@ import app.hledgerapp.android.widget.SummaryAmountsReceiver
 import app.hledgerapp.android.widget.SummaryReceiver
 import app.hledgerapp.android.widget.WidgetUpdater
 import app.hledgerapp.model.LaunchRequest
+import app.hledgerapp.android.plugins.JagoAuth
 import app.hledgerapp.android.plugins.JagoSettingsScreen
 import app.hledgerapp.android.plugins.Plugins
 import app.hledgerapp.android.plugins.ProposalNotifications
@@ -240,6 +241,15 @@ class MainActivity : ComponentActivity() {
     /** A widget, launcher shortcut or reminder asked to open Add, or a plugin's notification asked to open its entry. */
     private fun handleLaunch(intent: Intent?) {
         intent ?: return
+        if (intent.action == JagoAuth.ACTION_RESULT) {
+            // The browser is back from the Jago sign-in: finish it, and show the plugin's settings with the outcome.
+            val data = intent.data ?: return
+            val ledgerApp = application as LedgerApplication
+            JagoAuth.finish(this, data) { ledgerApp.plugins.syncAll() }
+            val here = Route.PluginSettings(JagoPlugin.ID)
+            if (nav.current != here) nav.push(here)
+            return
+        }
         if (intent.action == ProposalNotifications.ACTION_OPEN) {
             val app = (application as LedgerApplication)
             if (!app.ledger.settings.value.configured) { nav.tab(Route.Setup); return }
