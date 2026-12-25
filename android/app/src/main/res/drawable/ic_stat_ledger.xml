@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The ledger book in one colour, for the status bar. -->
+<!-- The launcher logo (three journal lines beside a $) in one colour, for the status bar.
+     Same paths as ic_launcher_foreground, scaled from its 108 viewport into 24dp
+     with the usual 2dp padding; the $ stroke is a little thicker so it reads at this size. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M3,5h7c0.6,0 1,0.4 1,1v13c-0.7,-0.5 -1.5,-0.8 -2.4,-0.8H3c-0.6,0 -1,-0.4 -1,-1V6C2,5.4 2.4,5 3,5zM13,6c0,-0.6 0.4,-1 1,-1h7c0.6,0 1,0.4 1,1v11.2c0,0.6 -0.4,1 -1,1h-5.6c-0.9,0 -1.7,0.3 -2.4,0.8V6z" />
+    <group
+        android:scaleX="0.37" android:scaleY="0.37"
+        android:translateX="-8.35" android:translateY="-7.24">
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M31.5,35h21a3.5,3.5 0,0 1,0 7h-21a3.5,3.5 0,0 1,0 -7zM39.5,50h9a3.5,3.5 0,0 1,0 7h-9a3.5,3.5 0,0 1,0 -7zM39.5,65h13a3.5,3.5 0,0 1,0 7h-13a3.5,3.5 0,0 1,0 -7z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="6"
+            android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M78,41C76,38 73,37 70,37C66,37 63,39.5 63,43.5C63,48 67,50 70.5,51C75,52 79,54 79,59.5C79,64 75.5,67 70.5,67C66.5,67 63,65.5 61.5,62.5M70.5,31V73" />
+    </group>
 </vector>
