@@ -186,6 +186,10 @@ object BqlJson {
     fun accounts(text: String): List<AccountInfo> =
         rows(text).mapNotNull { it.str("account") }.sorted().map { AccountInfo(it, rootTypes[it.substringBefore(':')]) }
 
+    /** `account, n` rows: postings per account. */
+    fun usage(text: String): Map<String, Int> =
+        rows(text).mapNotNull { r -> r.str("account")?.let { a -> a to (r.int("n") ?: 0) } }.toMap()
+
     /** The first column of every row, for one-column queries. */
     fun column(text: String): List<String> = rows(text).mapNotNull { it.first() }
 }

@@ -36,8 +36,6 @@ data class AddForm(
     val category: String = "",
     /** Paid from / Into / From */
     val account: String = "",
-    val otherOpen: Boolean = false,
-    val otherText: String = "",
     val description: String = "",
     val date: DateChoice = DateChoice.Today,
     val customDate: LocalDate? = null,
@@ -126,16 +124,6 @@ object AddChoices {
     }
 
     val moneyTypes = setOf(AccountType.Asset, AccountType.Liability)
-
-    /** "Other" search: every declared account of the kind's type containing the text. */
-    fun search(known: List<AccountInfo>, kind: TxnKind, text: String, limit: Int = 6): List<String> {
-        val types = categoryTypes(kind)
-        val q = text.trim().lowercase()
-        return known.map { it.name }
-            .filter { (Accounts.typeOf(it, known)) in types }
-            .filter { q.isEmpty() || it.lowercase().contains(q) }
-            .take(limit)
-    }
 
     /** Recent payees with what was used last time, newest first; picking one fills kind and accounts. */
     data class Remembered(val payee: String, val kind: TxnKind, val category: String, val account: String)

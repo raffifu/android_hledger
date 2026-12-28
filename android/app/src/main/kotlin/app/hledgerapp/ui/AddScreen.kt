@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.foundation.background
@@ -121,6 +122,7 @@ private fun EditView(app: LedgerApp, model: AddModel, checking: Boolean, focusAm
     val error by model.error.collectAsState()
     val accounts by app.accounts.collectAsState()
     val recent by app.recent.collectAsState()
+    val usage by app.usage.collectAsState()
     val health by app.health.collectAsState()
     val settings by app.settings.collectAsState()
     val (main, style) = remember(recent) { app.defaultCommodity() }
@@ -178,12 +180,12 @@ private fun EditView(app: LedgerApp, model: AddModel, checking: Boolean, focusAm
             if (payees.isNotEmpty()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).semantics { contentDescription = s.recentFills }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     payees.forEach { r ->
-                        Chip(r.payee, false, { model.edit { it.copy(description = r.payee, kind = r.kind, category = r.category, account = r.account, split = false, otherOpen = false) } })
+                        Chip(r.payee, false, { model.edit { it.copy(description = r.payee, kind = r.kind, category = r.category, account = r.account, split = false) } })
                     }
                 }
             }
 
-            if (!f.split) SimpleAccounts(f, model, accounts, recent, s) else SplitLines(f, model, s)
+            if (!f.split) SimpleAccounts(f, model, accounts, usage, recent, s) else SplitLines(f, model, accounts, usage, s)
 
             OutlinedTextField(
                 value = f.note, onValueChange = { v -> model.edit { it.copy(note = v) } },
@@ -229,43 +231,50 @@ private fun EditView(app: LedgerApp, model: AddModel, checking: Boolean, focusAm
 }
 
 @Composable
-private fun SimpleAccounts(f: AddForm, model: AddModel, accounts: List<app.hledgerapp.core.AccountInfo>, recent: List<app.hledgerapp.core.Transaction>, s: Strings) {
-    val c = Ledger.colors
+private fun SimpleAccounts(
+    f: AddForm, model: AddModel, accounts: List<app.hledgerapp.core.AccountInfo>, usage: Map<String, Int>,
+    recent: List<app.hledgerapp.core.Transaction>, s: Strings,
+) {
     val (catLabel, accLabel) = when (f.kind) {
         TxnKind.Spending -> s.spentOn to s.paidFrom
         TxnKind.Income -> s.receivedFor to s.intoAccount
         TxnKind.Transfer -> s.movedTo to s.fromAccount
     }
-    val cats = AddChoices.ranked(recent, accounts, AddChoices.categoryTypes(f.kind))
+    // Which row's tree is open: the category row, the account row, or neither.
+    var picking by remember { mutableStateOf<String?>(null) }
+    val catTypes = AddChoices.categoryTypes(f.kind)
+    val cats = AddChoices.ranked(recent, accounts, catTypes)
     SectionLabel(catLabel.uppercase())
     ChipRow {
-        cats.forEach { ch -> Chip(ch.label, f.category == ch.account && !f.otherOpen, { model.edit { it.copy(category = ch.account, otherOpen = false) } }) }
-        val custom = f.category.isNotBlank() && cats.none { it.account == f.category }
-        Chip(if (custom && !f.otherOpen) AddChoices.label(listOf(f.category)).first().label else s.other, f.otherOpen || custom,
-            { model.edit { it.copy(otherOpen = true, otherText = "") } })
+        cats.forEach { ch -> Chip(ch.label, f.category == ch.account, { model.edit { it.copy(category = ch.account) } }) }
+        AllAccountsChip(f.category, cats, s) { picking = "category" }
     }
-    if (f.otherOpen) {
-        OutlinedTextField(
-            value = f.otherText, onValueChange = { v -> model.form.value = f.copy(otherText = v) },
-            label = { Text(s.anyAccount) }, singleLine = true, textStyle = Ledger.monoStyle.copy(color = c.fg),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
-        )
-        AddChoices.search(accounts, f.kind, f.otherText).forEach { a ->
-            TextButton(onClick = { model.edit { it.copy(category = a, otherOpen = false) } }, modifier = Modifier.heightIn(min = 40.dp)) { Mono(a, color = c.fg) }
-        }
-    }
+    val money = AddChoices.ranked(recent, accounts, AddChoices.moneyTypes).filter { it.account != f.category }
     SectionLabel(accLabel.uppercase())
     ChipRow {
-        AddChoices.ranked(recent, accounts, AddChoices.moneyTypes).filter { it.account != f.category }.forEach { ch ->
-            Chip(ch.label, f.account == ch.account, { model.edit { it.copy(account = ch.account) } })
-        }
+        money.forEach { ch -> Chip(ch.label, f.account == ch.account, { model.edit { it.copy(account = ch.account) } }) }
+        AllAccountsChip(f.account, money, s) { picking = "account" }
+    }
+    when (picking) {
+        "category" -> AccountPickerSheet(catLabel, accounts, usage, f.category, catTypes,
+            onPick = { a -> picking = null; model.edit { it.copy(category = a) } }, onDismiss = { picking = null })
+        "account" -> AccountPickerSheet(accLabel, accounts, usage, f.account, AddChoices.moneyTypes,
+            onPick = { a -> picking = null; model.edit { it.copy(account = a) } }, onDismiss = { picking = null })
     }
 }
 
+/** The last chip of a row: opens the tree. When the chosen account isn't one of the chips, it shows that account instead. */
 @Composable
-private fun SplitLines(f: AddForm, model: AddModel, s: Strings) {
+private fun AllAccountsChip(chosen: String, chips: List<app.hledgerapp.model.Chip>, s: Strings, onClick: () -> Unit) {
+    val custom = chosen.isNotBlank() && chips.none { it.account == chosen }
+    Chip(if (custom) AddChoices.label(listOf(chosen)).first().label else s.allAccounts, custom, onClick)
+}
+
+@Composable
+private fun SplitLines(f: AddForm, model: AddModel, accounts: List<app.hledgerapp.core.AccountInfo>, usage: Map<String, Int>, s: Strings) {
     val c = Ledger.colors
+    // The split line whose account is being picked from the tree.
+    var picking by remember { mutableStateOf<Int?>(null) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         SectionLabel(s.splitTitle, Modifier.weight(1f))
         LinkButton(s.backToSimple) { model.edit { it.copy(split = false) } }
@@ -276,6 +285,11 @@ private fun SplitLines(f: AddForm, model: AddModel, s: Strings) {
                 value = line.account, onValueChange = { v -> model.edit { it.copy(lines = it.lines.mapIndexed { j, l -> if (j == i) l.copy(account = v) else l }) } },
                 placeholder = { Mono("expenses:food") }, singleLine = true, textStyle = Ledger.monoStyle.copy(color = c.fg),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                trailingIcon = {
+                    IconButton(onClick = { picking = i }) {
+                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = s.pickFromAllAccounts, tint = c.fg2)
+                    }
+                },
                 modifier = Modifier.weight(1.6f), shape = RoundedCornerShape(12.dp),
             )
             OutlinedTextField(
@@ -292,6 +306,13 @@ private fun SplitLines(f: AddForm, model: AddModel, s: Strings) {
     }
     LinkButton(s.addAnother) { model.edit { it.copy(lines = it.lines + SplitLine()) } }
     Text(s.splitHint, color = c.fg2, style = MaterialTheme.typography.bodySmall)
+    picking?.let { i ->
+        val current = f.lines.getOrNull(i)?.account.orEmpty()
+        // Any type can go on a split line; the line's current account, if any, starts in view.
+        AccountPickerSheet(s.chooseAccount, accounts, usage, current, emptySet(),
+            onPick = { a -> picking = null; model.edit { it.copy(lines = it.lines.mapIndexed { j, l -> if (j == i) l.copy(account = a) else l }) } },
+            onDismiss = { picking = null })
+    }
 }
 
 @Composable

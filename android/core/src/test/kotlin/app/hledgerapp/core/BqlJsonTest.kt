@@ -51,4 +51,9 @@ class BqlJsonTest {
         assertEquals(AccountType.Equity, accts.first { it.name == "Equity:Opening-Balances" }.type)
         assertEquals("Groceries", accts.first { it.name == "Expenses:Food:Groceries" }.leaf)
     }
+
+    @Test fun readsAccountUsage() {
+        val text = """{"columns": ["account", "n"], "row_count": 2, "rows": [["Expenses:Food:Snacks", 3], ["Assets:Cash", 1]]}"""
+        assertEquals(mapOf("Expenses:Food:Snacks" to 3, "Assets:Cash" to 1), BqlJson.usage(text))
+    }
 }
