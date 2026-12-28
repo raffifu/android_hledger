@@ -107,6 +107,10 @@ class LedgerApp(
     private val _accounts = MutableStateFlow<List<AccountInfo>>(emptyList())
     val accounts: StateFlow<List<AccountInfo>> = _accounts.asStateFlow()
 
+    /** Postings per account over the whole journal, so the account picker can put the most used first. */
+    private val _usage = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val usage: StateFlow<Map<String, Int>> = _usage.asStateFlow()
+
     /** Recent transactions, newest first, for the add form's suggestions. */
     private val _recent = MutableStateFlow<List<Transaction>>(emptyList())
     val recent: StateFlow<List<Transaction>> = _recent.asStateFlow()
@@ -218,6 +222,7 @@ class LedgerApp(
 
     private suspend fun loadLists() {
         runCatching { engine().accounts() }.onSuccess { _accounts.value = it }
+        runCatching { engine().accountUsage() }.onSuccess { _usage.value = it }
         runCatching {
             engine().transactions("date:${LocalDate.now(platform.zone).minusDays(120)}..")
         }.onSuccess { _recent.value = it }
@@ -360,6 +365,7 @@ class LedgerApp(
         engineFor = null
         _health.value = Load.Idle
         _accounts.value = emptyList()
+        _usage.value = emptyMap()
         _recent.value = emptyList()
         _sync.value = SyncStatus()
     }

@@ -207,7 +207,7 @@ class AddModel(private val app: LedgerApp, private val scope: CoroutineScope, st
         val recent = app.recent.value
         val cat = AddChoices.ranked(recent, known, AddChoices.categoryTypes(kind)).firstOrNull()?.account ?: ""
         val acc = AddChoices.ranked(recent, known, AddChoices.moneyTypes).firstOrNull { it.account != cat }?.account ?: ""
-        return form.value.copy(kind = kind, category = cat, account = acc, otherOpen = false, split = false)
+        return form.value.copy(kind = kind, category = cat, account = acc, split = false)
     }
 
     fun save() {

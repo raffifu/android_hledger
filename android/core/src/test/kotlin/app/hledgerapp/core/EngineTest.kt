@@ -223,6 +223,15 @@ class EngineTest {
         assertEquals(listOf("Kopi Kenangan", "Superindo"), e.payees())
     }
 
+    @Test fun accountUsageCountsPostingsPerAccount() = runBlocking {
+        val u = RealRledger.engine(RealRledger.tempJournal()).accountUsage()
+        assertEquals(2, u["Assets:Bank:BCA"])
+        assertEquals(2, u["Assets:Bank:Jago:Main"])
+        assertEquals(1, u["Expenses:Food:Groceries"])
+        // declared but never posted to: not counted
+        assertNull(u["Expenses:Transport:Train"])
+    }
+
     @Test fun cacheIsClearedWhenTheJournalChanges() = runBlocking {
         val j = RealRledger.tempJournal()
         val e = RealRledger.engine(j)

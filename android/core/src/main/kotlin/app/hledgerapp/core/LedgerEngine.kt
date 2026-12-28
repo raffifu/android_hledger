@@ -50,6 +50,8 @@ interface LedgerEngine {
     suspend fun register(account: String, query: String): List<RegisterRow>
     suspend fun accounts(): List<AccountInfo>
     suspend fun payees(): List<String>
+    /** How many postings each account has in the whole journal, for sorting the account picker. */
+    suspend fun accountUsage(): Map<String, Int> = emptyMap()
     /** Transactions carrying metadata [key] (a plugin's id), with the metadata in their tags. */
     suspend fun withMeta(key: String): List<Transaction>
     /** Runs `rledger check` on [journal] (which may be a candidate file) and returns the error, if any. Beancount is always strict. */
@@ -288,6 +290,9 @@ class LocalLedgerEngine(
 
     override suspend fun accounts(): List<AccountInfo> =
         read("SELECT account FROM #accounts", false).let { parse { BqlJson.accounts(it) } }
+
+    override suspend fun accountUsage(): Map<String, Int> =
+        read("SELECT account, count(*) AS n FROM #postings GROUP BY account", false).let { parse { BqlJson.usage(it) } }
 
     override suspend fun payees(): List<String> =
         BqlJson.column(read("SELECT DISTINCT payee FROM #transactions WHERE payee IS NOT NULL ORDER BY payee", false))
