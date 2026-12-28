@@ -338,7 +338,9 @@ private fun SavedView(app: LedgerApp, model: AddModel, done: AddPhase.Done, onSe
         TxnKind.Transfer -> s.moved(amount)
     }
     val after = when {
+        settings.s3 != null && settings.source !is JournalSource.GitRepo -> if (done.outcome.pushed) s.s3UploadedNow else s.s3UploadLater
         settings.source is JournalSource.Folder -> s.syncthingLater
+        settings.source == JournalSource.AppStorage -> ""
         done.outcome.pushed -> s.pushedNow
         else -> s.pushLater
     }

@@ -47,6 +47,8 @@ sealed interface Route {
     /** Proposals from plugins waiting for a decision. */
     data object Inbox : Route
     data class PluginSettings(val pluginId: String) : Route
+    /** Settings > Sync across phones (S3 sync). */
+    data object S3Sync : Route
 }
 
 /** A small back stack: the bottom bar's tabs at the root, other screens pushed on top. */
@@ -126,6 +128,7 @@ fun AppRoot(app: LedgerApp, nav: Navigator) {
                 is Route.Add -> AddScreen(app, r.start, nav, focusAmount = r.focusAmount, onSeeList = { transactions.run(""); nav.tab(Route.Transactions) })
                 Route.Inbox -> if (plugins != null) InboxScreen(app, plugins.host, nav)
                 is Route.PluginSettings -> plugins?.settings?.invoke(r.pluginId) { nav.pop() }
+                Route.S3Sync -> S3SyncScreen(app, nav)
                 Route.Wizard -> SetupWizardScreen(app, onDone = { notice -> nav.tab(Route.Accounts); if (notice != null) scope.launch { snackbar.showSnackbar(notice) } })
                 Route.Setup -> SetupScreen(app, onDone = { nav.tab(if (app.setupNeeded()) Route.Wizard else Route.Accounts) }, onCancel = if (settings.configured) ({ nav.pop() }) else null)
             }

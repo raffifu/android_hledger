@@ -95,6 +95,10 @@ class LedgerApplication : Application() {
         Plugins.start(this, scope)
         ReminderNotifications.createChannel(this)
         WidgetUpdater.watch(this, ledger, scope)
+        // S3 sync in the background while it's on.
+        scope.launch {
+            ledger.settings.map { it.s3 != null }.distinctUntilChanged().collect { JournalSyncWork.schedule(this@LedgerApplication, it) }
+        }
         // Plan the next reminder now and whenever its settings change.
         scope.launch {
             ledger.settings.map { it.reminder }.distinctUntilChanged().collect { ReminderScheduler.schedule(this@LedgerApplication, it) }

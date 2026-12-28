@@ -295,9 +295,9 @@ class LedgerApp(
                 }
                 if (problem == null) runCatching { x.cleanup() }
             } catch (e: S3Exception) {
-                problem = if (e.status == 401 || e.status == 403) "s3-auth" else "network:" + (e.message ?: "")
+                problem = if (e.status == 401 || e.status == 403) "s3-auth" else "s3-network:" + (e.message ?: "")
             } catch (e: Exception) {
-                problem = "network:" + (e.message ?: e.javaClass.simpleName)
+                problem = "s3-network:" + (e.message ?: e.javaClass.simpleName)
             }
         }
         if (changed) engineFor?.second?.invalidate()

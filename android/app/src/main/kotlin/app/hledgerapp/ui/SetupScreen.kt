@@ -53,7 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private enum class SourceKind { Git, Folder }
+private enum class SourceKind { App, Folder, Git }
 
 /** First run: choose where the journal comes from, pick the main file, and let rledger check it once. */
 @Composable
@@ -62,12 +62,16 @@ fun SetupScreen(app: LedgerApp, onDone: () -> Unit, onCancel: (() -> Unit)?) {
     val c = Ledger.colors
     val ui = LocalUiPlatform.current
     val scope = rememberCoroutineScope()
-    var kind by remember { mutableStateOf(SourceKind.Git) }
+    val current = app.settings.value
+    var kind by remember { mutableStateOf(when (current.source) { is JournalSource.GitRepo -> SourceKind.Git; is JournalSource.Folder -> SourceKind.Folder; else -> SourceKind.App }) }
+    // Sync across phones, for a journal in the app or a folder: off, or S3 storage. [joined] once S3 sync is set up for that place.
+    var s3 by remember { mutableStateOf(current.s3 != null) }
+    var joined by remember { mutableStateOf(false) }
     var url by remember { mutableStateOf("") }
     var branch by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
-    var folder by remember { mutableStateOf<String?>(null) }
+    var folder by remember { mutableStateOf((current.source as? JournalSource.Folder)?.path) }
     var allowed by remember { mutableStateOf(ui.hasAllFilesAccess()) }
     var root by remember { mutableStateOf<File?>(null) }
     var candidates by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -92,11 +96,12 @@ fun SetupScreen(app: LedgerApp, onDone: () -> Unit, onCancel: (() -> Unit)?) {
         Text(s.setupTitle, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), modifier = Modifier.semantics { heading() })
         Text(s.setupIntro, color = c.fg2)
 
-        listOf(SourceKind.Git to (s.useGit to s.useGitSub), SourceKind.Folder to (s.useFolder to s.useFolderSub)).forEach { (k, t) ->
+        SectionLabel(s.whereFilesLive)
+        listOf(SourceKind.App to (s.useApp to s.useAppSub), SourceKind.Folder to (s.useFolder to s.useFolderSub), SourceKind.Git to (s.useGit to s.useGitSub)).forEach { (k, t) ->
             Surface(
                 color = if (kind == k) c.primaryContainer else c.s1, shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(if (kind == k) 2.dp else 1.dp, if (kind == k) c.primary else c.outline),
-                modifier = Modifier.fillMaxWidth().selectable(kind == k, role = Role.RadioButton) { kind = k; root = null; candidates = emptyList(); problem = null },
+                modifier = Modifier.fillMaxWidth().selectable(kind == k, role = Role.RadioButton) { kind = k; root = null; candidates = emptyList(); problem = null; joined = false },
             ) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
                     RadioButton(selected = kind == k, onClick = null)
@@ -136,13 +141,38 @@ fun SetupScreen(app: LedgerApp, onDone: () -> Unit, onCancel: (() -> Unit)?) {
             })
         } else {
             Step(1, s.chooseFolder, folder ?: s.chooseFolderTodo, done = folder != null) {
-                SecondaryButton(s.chooseFolder) { ui.pickFolder { p -> folder = p; if (p != null && allowed) findJournals(File(p)) } }
+                SecondaryButton(s.chooseFolder) { ui.pickFolder { p -> folder = p; joined = false; root = null; if (p != null && allowed && !s3) findJournals(File(p)) } }
             }
             Step(2, s.allowAccess, if (allowed) s.allowed else s.allowAccessTodo, done = allowed) {
                 if (!allowed) SecondaryButton(s.allowAccess) { ui.requestAllFilesAccess() }
-                else if (folder != null && root == null) SecondaryButton(s.chooseMain) { findJournals(File(folder!!)) }
+                else if (folder != null && root == null && !s3) SecondaryButton(s.chooseMain) { findJournals(File(folder!!)) }
             }
             if (folder != null && !allowed) Text(s.folderNotReadable, color = c.fg2)
+        }
+
+        // Where the files are on this phone, once known: the app's storage, or the chosen folder with access allowed.
+        val place: File? = when (kind) {
+            SourceKind.App -> app.appJournalDir
+            SourceKind.Folder -> folder?.takeIf { allowed }?.let(::File)
+            SourceKind.Git -> null
+        }
+        // S3 sync already set up for this very place (opened from Settings > Change): nothing to set up again.
+        val joinedHere = joined || (s3 && place != null && current.s3?.boundRoot == place.absolutePath)
+        LaunchedEffect(kind, s3, place?.path) {
+            if (root != null || place == null) return@LaunchedEffect
+            if (!s3 && kind == SourceKind.App || joinedHere) findJournals(place.apply { mkdirs() })
+        }
+        if (kind != SourceKind.Git) {
+            SectionLabel(s.syncAcross)
+            ChipRow {
+                Chip(s.syncOff, !s3, { s3 = false; joined = false; place?.let { findJournals(it.apply { mkdirs() }) } })
+                Chip(s.s3Storage, s3, { s3 = true; joined = false; root = null; candidates = emptyList() })
+            }
+            if (s3) {
+                Text(s.s3Sub, color = c.fg2, style = MaterialTheme.typography.bodySmall)
+                if (place != null && !joinedHere) S3SetupForm(app, place.apply { mkdirs() }) { joined = true; findJournals(place) }
+                if (joinedHere) Notice(app.sync.value.version?.let { s.s3Synced(it) } ?: s.s3Storage, tone = Tone.Ok)
+            }
         }
 
         problem?.let { Notice(it, tone = Tone.Error) }
@@ -180,7 +210,13 @@ fun SetupScreen(app: LedgerApp, onDone: () -> Unit, onCancel: (() -> Unit)?) {
                 checkResult?.let { res ->
                     Notice(res, tone = Tone.Ok)
                     PrimaryButton(s.openAccounts, modifier = Modifier.fillMaxWidth(), onClick = {
-                        val src = if (kind == SourceKind.Git) JournalSource.GitRepo(url, branch, user) else JournalSource.Folder(folder!!)
+                        val src = when (kind) {
+                            SourceKind.Git -> JournalSource.GitRepo(url, branch, user)
+                            SourceKind.Folder -> JournalSource.Folder(folder!!)
+                            SourceKind.App -> JournalSource.AppStorage
+                        }
+                        // Sync off, or a journal somewhere else than the one S3 sync was set up for: stop it.
+                        if (app.settings.value.s3 != null && (!s3 || kind == SourceKind.Git)) app.s3Stop()
                         app.updateSettings { it.copy(source = src, mainFile = main!!, appendFile = null) }
                         onDone()
                     })

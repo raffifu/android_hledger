@@ -82,6 +82,31 @@ and pushes.
 - **Folder on this phone**, for example one Syncthing keeps. rledger runs as its own program, so it
   needs **All files access** to read the folder and follow `include` lines. If Syncthing leaves a
   `.sync-conflict-` copy, the app tells you; it never merges those on its own.
+- **In the app**: the files live in the app's own storage. Nothing else on the phone can see them, so
+  turn on S3 sync (below) if you want them on a second phone or kept off the phone.
+
+### Sync across phones with R2 or S3 storage
+
+A journal kept **In the app** or in a **Folder on this phone** can sync through any S3-compatible bucket
+(Cloudflare R2, Backblaze B2, MinIO, AWS S3). Set it up in setup, or later in **Settings > Sync across
+phones**. Git journals keep git sync.
+
+- **One bucket per person.** An R2 key can only be limited to a whole bucket, so give each person their
+  own bucket and a key with *Object Read & Write* on that bucket alone. The key stays on the phone,
+  encrypted with the Android Keystore.
+- **How it's stored:** every sync writes a numbered version under the prefix: `versions/000042.json`
+  lists the files, and `blobs/<sha256>.gz` holds their content. Versions are written create-only
+  (`If-None-Match: *`), so two phones can't both write version 43; the second one merges and tries 44.
+  **Test connection** checks that the storage honours this.
+- **Merging:** entries added on both phones are joined, and rledger checks the result before anything is
+  uploaded. If the merged journal doesn't pass, the app shows the error and lets you fix it, keep this
+  phone's journal, or take the bucket's.
+- **First sync:** with a journal on both sides, the app shows how many entries each has and lets you pick
+  which one becomes the shared journal. Files it replaces are kept as `*.s3.bak` copies.
+- **History:** Settings shows the latest versions and can restore one as a new version. Versions from the
+  last 30 days are all kept, then one per day; unused blobs are removed after a day.
+- The app syncs when it opens, after each save, and about every 15 minutes in the background while
+  online. Don't also sync the same folder with Syncthing, or the two will fight.
 
 ## Building
 
