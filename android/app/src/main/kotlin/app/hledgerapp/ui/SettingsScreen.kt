@@ -55,6 +55,7 @@ import app.hledgerapp.model.ReminderDays
 import app.hledgerapp.model.ReminderPolicy
 import app.hledgerapp.model.ReminderSettings
 import app.hledgerapp.model.ThemeChoice
+import app.hledgerapp.model.SyncStatus
 import app.hledgerapp.model.valueOrLast
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
@@ -127,10 +128,11 @@ fun SettingsScreen(app: LedgerApp, nav: Navigator) {
                     }
                 }
                 if (err != null) Mono(err.message ?: "", color = c.fg)
-                if (sync.waiting > 0) Text(s.waitingEntries(sync.waiting))
-                if (problem != null) Text(syncProblem(problem, s))
+                if (sync.waiting > 0) Text(if (sync.kind == SyncStatus.Kind.S3) s.s3Waiting(sync.waiting) else s.waitingEntries(sync.waiting))
+                if (sync.conflict != null) LinkButton(s.needsYou) { nav.push(Route.S3Sync) }
+                if (problem != null && problem != "s3-conflict") Text(syncProblem(problem, s))
                 if (sync.merged.isNotEmpty()) Text(s.mergedNote(sync.merged.joinToString()))
-                SecondaryButton(if (settings.source is JournalSource.GitRepo) s.syncNow else s.checkNow) {
+                SecondaryButton(if (settings.source is JournalSource.GitRepo || settings.s3 != null) s.syncNow else s.checkNow) {
                     if (!checking) scope.launch { checking = true; app.refresh(force = true); checking = false }
                 }
             }
@@ -140,9 +142,17 @@ fun SettingsScreen(app: LedgerApp, nav: Navigator) {
             val src = settings.source
             Line(s.source, when (src) {
                 is JournalSource.GitRepo -> s.gitSource(src.url)
-                is JournalSource.Folder -> s.folderSource(src.path)
+                is JournalSource.Folder -> s.useFolder + " · " + s.folderSource(src.path)
+                JournalSource.AppStorage -> s.useApp
                 null -> "-"
             }) { LinkButton(s.change) { nav.push(Route.Setup) } }
+            if (src is JournalSource.Folder || src == JournalSource.AppStorage) {
+                HorizontalDivider(color = c.outline)
+                val cfg = settings.s3
+                Line(s.syncAcross, if (cfg != null) s.s3SourceLine(cfg.bucket) + (sync.version?.let { " · " + s.onVersion(it) } ?: "") else s.syncOff) {
+                    LinkButton(if (cfg != null) s.manage else s.setUp) { nav.push(Route.S3Sync) }
+                }
+            }
             HorizontalDivider(color = c.outline)
             Line(s.mainFile) { Mono(settings.mainFile, color = c.fg) }
             HorizontalDivider(color = c.outline)
@@ -261,10 +271,14 @@ fun SettingsScreen(app: LedgerApp, nav: Navigator) {
 }
 
 fun syncProblem(p: String, s: Strings): String = when {
+    p.startsWith("s3-network:") -> s.s3ProblemNetwork
     p.startsWith("network:") -> s.syncProblemNetwork
     p.startsWith("conflict:") -> s.syncProblemConflict(p.removePrefix("conflict:"))
     p == "merged-journal-error" -> s.syncProblemMergedError
     p == "push" -> s.syncProblemPush
+    p == "s3-auth" -> s.s3ProblemAuth
+    p == "s3-busy" -> s.s3ProblemBusy
+    p == "s3-conflict" -> s.needsYouSub
     else -> p
 }
 
