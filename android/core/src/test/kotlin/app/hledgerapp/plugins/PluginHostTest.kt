@@ -39,7 +39,10 @@ class PluginHostTest {
         override val name = "Test"
         var next: List<Proposal> = emptyList()
         val resolved = mutableListOf<Pair<String, Resolution>>()
+        /** The plugin's settings as they are now, applied to a waiting proposal. */
+        var remap: (Proposal) -> Proposal = { it }
         override suspend fun sync(ctx: PluginContext) = SyncResult(next)
+        override suspend fun refresh(ctx: PluginContext, proposal: Proposal) = remap(proposal)
         override suspend fun onResolved(ctx: PluginContext, proposal: Proposal, choice: Choice?, resolution: Resolution) {
             resolved += proposal.id to resolution
         }
@@ -141,5 +144,39 @@ class PluginHostTest {
         plugin.next = listOf(spend("T5", 9000, "expenses:food:groceries", date = "2026-12-21").copy(account = "assets:bank:jago:main"))
         host.sync(plugin)
         assertTrue(app.mainJournal()!!.readText().contains("  Expenses:Food:Groceries  9000 IDR\n  Assets:Bank:Jago:Main\n"))
+    }
+
+    @Test fun waitingItemFollowsTheNewestMappingUntilSaved() = runBlocking {
+        val (app, host, plugin) = setup()
+        plugin.next = listOf(spend("T6", 33333, date = "2026-12-21"))
+        host.sync(plugin)
+        assertEquals("Assets:Bank:Jago:Main", host.items.value.single().proposal.account)
+        // The pocket is mapped to another account after the item came in; the server doesn't send it again.
+        plugin.next = emptyList()
+        plugin.remap = { it.copy(account = "Assets:Bank:BCA") }
+        host.refresh()
+        assertEquals("Assets:Bank:BCA", host.items.value.single().proposal.account)
+        // Mapped once more, and this time a category moved too: the save takes both as they are now, even from a
+        // notification button shown before the change.
+        plugin.remap = { p -> p.copy(account = "Assets:Cash", choices = p.choices.map { if (it.key == "c2") it.copy(account = "Expenses:Food:Eating-Out") else it }) }
+        val out = host.pick("jago:T6", Choice("Groceries", "Expenses:Food:Groceries", "c2"))
+        assertTrue(out.toString(), out is PickOutcome.Saved)
+        val text = app.mainJournal()!!.readText()
+        assertTrue(text, text.contains("  Expenses:Food:Eating-Out  33333 IDR\n  Assets:Cash\n"))
+        assertTrue(host.items.value.isEmpty())
+    }
+
+    @Test fun syncRemapsItemsTheServerDidNotSendAgain() = runBlocking {
+        val (_, host, plugin) = setup()
+        plugin.next = listOf(spend("T7", 44444, date = "2026-12-21"))
+        host.sync(plugin)
+        plugin.next = emptyList()
+        plugin.remap = { it.copy(account = "Assets:Bank:BCA") }
+        host.sync(plugin)
+        assertEquals("Assets:Bank:BCA", host.items.value.single().proposal.account)
+        // A plugin that fails to rebuild leaves the item as it was.
+        plugin.remap = { error("broken settings") }
+        host.sync(plugin)
+        assertEquals("Assets:Bank:BCA", host.items.value.single().proposal.account)
     }
 }

@@ -96,7 +96,8 @@ class JagoPlugin(
         // Calls that failed last time go first, so a written entry stops being offered.
         val stillPending = cfg.pending.filterNot { p -> runCatching { send(api, p) }.isSuccess }
         // A full read once a day catches anything a since-read could miss; otherwise only what changed.
-        val full = cfg.since == null || now() - cfg.lastFullSync > DAY_MS
+        // Also once after an update, so items that came in before then get their transaction to be mapped again from.
+        val full = cfg.since == null || !cfg.inboxSources || now() - cfg.lastFullSync > DAY_MS
         val q = try {
             api.queue(if (full) null else cfg.since)
         } catch (e: Exception) {
@@ -124,8 +125,19 @@ class JagoPlugin(
             knownPocketNumbers = (cfg.knownPocketNumbers + q.items.mapNotNull { it.sourceAccount?.takeIf(String::isNotBlank) }).distinct().sorted(),
             knownFixed = (cfg.knownFixed + q.items.mapNotNull { it.fixedAccount } + q.items.filter { it.direction == "in" && it.fixedAccount == null }.map { "income:transfers" }).distinct().sorted(),
             pending = stillPending,
+            inboxSources = cfg.inboxSources || full,
         ))
         return SyncResult(proposals, resolved)
+    }
+
+    /**
+     * A waiting item, mapped again from today's pocket names, account map, categories and fixed accounts, so a mapping
+     * changed after the item came in is the one it shows and saves with. No network call.
+     */
+    override suspend fun refresh(ctx: PluginContext, proposal: Proposal): Proposal {
+        val t = JagoMapper.decodeSource(proposal.source) ?: return proposal
+        val cfg = config(ctx.storage)
+        return JagoMapper.proposal(t, cfg, cfg.knownCategories, ctx.accounts()) ?: proposal
     }
 
     override suspend fun onResolved(ctx: PluginContext, proposal: Proposal, choice: Choice?, resolution: Resolution) {
