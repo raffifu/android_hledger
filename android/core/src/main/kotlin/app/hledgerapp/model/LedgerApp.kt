@@ -17,6 +17,18 @@ import app.hledgerapp.core.LocalLedgerEngine
 import app.hledgerapp.core.Period
 import app.hledgerapp.core.ProcessLedgerRunner
 import app.hledgerapp.core.PullResult
+import app.hledgerapp.core.ConflictChoice
+import app.hledgerapp.core.FirstSync
+import app.hledgerapp.core.FirstSyncChoice
+import app.hledgerapp.core.HttpObjectStore
+import app.hledgerapp.core.ObjectStore
+import app.hledgerapp.core.ProbeResult
+import app.hledgerapp.core.S3Conflict
+import app.hledgerapp.core.S3Endpoint
+import app.hledgerapp.core.S3Exception
+import app.hledgerapp.core.S3Sync
+import app.hledgerapp.core.S3SyncResult
+import app.hledgerapp.core.VersionInfo
 import app.hledgerapp.core.Transaction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +40,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -46,6 +59,8 @@ interface Platform {
     val zone: ZoneId
     /** True when the app may read and write a shared folder directly (All files access). */
     fun hasAllFilesAccess(): Boolean
+    /** This phone's name in S3 sync's history ("Pixel 7a"). */
+    val deviceName: String get() = "Phone"
 }
 
 sealed interface Load<out T> {
@@ -74,8 +89,12 @@ data class SyncStatus(
     val conflictCopies: List<String> = emptyList(),
     /** Journal files whose lines were combined on the last pull. */
     val merged: List<String> = emptyList(),
+    /** S3 sync: the version this phone is on. */
+    val version: Int? = null,
+    /** S3 sync: a merge rledger refused, waiting for the person (Sync needs you). */
+    val conflict: S3Conflict? = null,
 ) {
-    enum class Kind { None, Git, Folder }
+    enum class Kind { None, Git, Folder, S3 }
 }
 
 /** The current clone has entries the remote doesn't have yet; replacing it would lose them. */
@@ -129,6 +148,12 @@ class LedgerApp(
     val gitDir: File get() = File(platform.filesDir, "repo")
     private val workDir: File get() = File(platform.filesDir, "hledger").apply { mkdirs() }
     private val backupDir: File get() = File(platform.filesDir, "backups")
+    /** In the app: the journal in the app's private storage. */
+    val appJournalDir: File get() = File(platform.filesDir, "journal")
+    private val s3StateDir: File get() = File(platform.filesDir, "s3sync")
+
+    /** Tests swap in an in-memory bucket. */
+    var objectStoreFactory: (S3Endpoint) -> ObjectStore = { HttpObjectStore(it) }
 
     fun updateSettings(f: (AppSettings) -> AppSettings) {
         val n = f(_settings.value)
@@ -143,6 +168,7 @@ class LedgerApp(
     fun root(s: AppSettings = settings.value): File? = when (val src = s.source) {
         is JournalSource.GitRepo -> gitDir
         is JournalSource.Folder -> File(src.path)
+        JournalSource.AppStorage -> appJournalDir.apply { mkdirs() }
         null -> null
     }
 
@@ -165,6 +191,122 @@ class LedgerApp(
             author = { GitAuthor(settings.value.gitAuthorName, settings.value.gitAuthorEmail) },
             auth = { store.token()?.takeIf { it.isNotBlank() }?.let { GitAuth(src.username, it) } },
         )
+    }
+
+    // ---- S3 sync
+
+    private fun endpoint(c: S3Config, secret: String) = S3Endpoint(c.endpoint.trim(), c.bucket.trim(), c.accessKeyId.trim(), secret, c.region.trim().ifBlank { "auto" })
+
+    private fun s3For(c: S3Config, secret: String, root: File) =
+        S3Sync(objectStoreFactory(endpoint(c, secret)), c.prefix, root, s3StateDir, backupDir, platform.deviceName)
+
+    /** S3 sync for the current journal, when it is set up for this very folder. */
+    fun s3(s: AppSettings = settings.value): S3Sync? {
+        val c = s.s3 ?: return null
+        if (s.source !is JournalSource.Folder && s.source != JournalSource.AppStorage) return null
+        val root = root(s) ?: return null
+        if (c.boundRoot.isNotEmpty() && c.boundRoot != root.absolutePath) return null
+        val secret = store.s3Secret() ?: return null
+        return s3For(c, secret, root).takeIf { it.joined }
+    }
+
+    /** rledger's check of a folder holding a merged journal: its message, or null when the journal is fine. */
+    private fun s3Check(mainFile: String): (File) -> String? = { dir ->
+        val f = File(dir, mainFile)
+        if (!f.isFile) "$mainFile is missing from the merged journal"
+        else {
+            val e = LocalLedgerEngine(ProcessLedgerRunner(platform.rledgerBinary, workDir, { platform.zone }), { f })
+            runBlocking { e.check(f) }?.let { err ->
+                listOfNotNull(err.file?.substringAfterLast('/')?.let { n -> if (err.line != null) "$n:${err.line}" else n }, err.message).joinToString(" ")
+            }
+        }
+    }
+
+    /** Test connection, during setup: [root] is where the journal will live on this phone. */
+    suspend fun s3Probe(c: S3Config, secret: String, root: File): ProbeResult = withContext(Dispatchers.IO) {
+        s3For(c, secret, root).probe()
+    }
+
+    /** What joining the bucket would do with the journal in [root]. */
+    suspend fun s3FirstSync(c: S3Config, secret: String, root: File): FirstSync = withContext(Dispatchers.IO) {
+        s3For(c, secret, root).firstSync()
+    }
+
+    /** Joins the bucket from [root] and turns S3 sync on. Returns the version the phone is on. */
+    suspend fun s3Join(c: S3Config, secret: String, root: File, choice: FirstSyncChoice): Int = withContext(Dispatchers.IO) {
+        val bound = c.copy(boundRoot = root.absolutePath)
+        val v = writeLock.withLock {
+            File(s3StateDir.path).deleteRecursively()
+            s3For(bound, secret, root).join(choice)
+        }
+        store.setS3Secret(secret)
+        updateSettings { it.copy(s3 = bound) }
+        engineFor?.second?.invalidate()
+        _sync.value = SyncStatus(SyncStatus.Kind.S3, version = v, lastSync = Instant.now())
+        v
+    }
+
+    /** Stop syncing: the files stay where they are and the bucket keeps its history. */
+    fun s3Stop() {
+        s3StateDir.deleteRecursively()
+        store.setS3Secret(null)
+        updateSettings { it.copy(s3 = null) }
+        _sync.value = SyncStatus()
+    }
+
+    suspend fun s3History(): List<VersionInfo> = withContext(Dispatchers.IO) { s3()?.history() ?: emptyList() }
+
+    /** Puts an older version on the phone and uploads it as the newest one. */
+    suspend fun s3Restore(version: Int) {
+        withContext(Dispatchers.IO) { val x = s3() ?: return@withContext; writeLock.withLock { x.restore(version) } }
+        refresh(force = true)
+    }
+
+    /** Settles Sync needs you. Syncs once more first, so entries added since the conflict are part of it. */
+    suspend fun s3Resolve(choice: ConflictChoice) {
+        withContext(Dispatchers.IO) {
+            val x = s3() ?: return@withContext
+            writeLock.withLock {
+                val fresh = x.sync(s3Check(settings.value.mainFile))
+                if (fresh is S3SyncResult.NeedsYou) x.resolve(fresh.conflict, choice)
+            }
+        }
+        _sync.update { it.copy(conflict = null, problem = null) }
+        refresh(force = true)
+    }
+
+    /** One S3 sync under the write lock, with the status updated. Returns true when the phone is now on the newest version. */
+    private suspend fun s3SyncOnce(x: S3Sync, message: String? = null): Boolean {
+        _sync.update { it.copy(kind = SyncStatus.Kind.S3, busy = true) }
+        var problem: String? = null
+        var conflict: S3Conflict? = null
+        var version: Int? = null
+        var changed = false
+        writeLock.withLock {
+            try {
+                val mainFile = settings.value.mainFile
+                val r = if (message != null) x.sync(s3Check(mainFile), message) else x.sync(s3Check(mainFile))
+                version = r.version
+                when (r) {
+                    is S3SyncResult.NeedsYou -> { problem = "s3-conflict"; conflict = r.conflict }
+                    is S3SyncResult.Busy -> problem = "s3-busy"
+                    is S3SyncResult.Pulled, is S3SyncResult.Merged -> changed = true
+                    else -> {}
+                }
+                if (problem == null) runCatching { x.cleanup() }
+            } catch (e: S3Exception) {
+                problem = if (e.status == 401 || e.status == 403) "s3-auth" else "network:" + (e.message ?: "")
+            } catch (e: Exception) {
+                problem = "network:" + (e.message ?: e.javaClass.simpleName)
+            }
+        }
+        if (changed) engineFor?.second?.invalidate()
+        _sync.update {
+            it.copy(kind = SyncStatus.Kind.S3, busy = false, version = version ?: it.version, problem = problem, conflict = conflict,
+                waiting = if (problem == null) 0 else runCatching { x.waitingEntries() }.getOrDefault(it.waiting),
+                lastSync = if (problem == null) Instant.now() else it.lastSync)
+        }
+        return problem == null
     }
 
     /** Clones the repository during setup. Throws with git's message on failure. */
@@ -256,11 +398,13 @@ class LedgerApp(
                         lastSync = if (problem == null) Instant.now() else it.lastSync)
                 }
             }
-            is JournalSource.Folder -> {
+            is JournalSource.Folder, JournalSource.AppStorage -> {
+                val x = s3()
+                if (x != null) { s3SyncOnce(x); return@withContext }
                 val root = root() ?: return@withContext
                 val copies = root.walkTopDown().maxDepth(3).filter { it.isFile && it.name.contains(".sync-conflict-") }
                     .map { it.relativeTo(root).path }.toList()
-                _sync.value = SyncStatus(SyncStatus.Kind.Folder, conflictCopies = copies,
+                _sync.value = SyncStatus(if (settings.value.source is JournalSource.Folder) SyncStatus.Kind.Folder else SyncStatus.Kind.None, conflictCopies = copies,
                     lastSync = mainJournal()?.lastModified()?.let { Instant.ofEpochMilli(it) })
             }
             null -> {}
@@ -289,14 +433,23 @@ class LedgerApp(
         val target = appendJournal(s) ?: return@withContext AddOutcome.NotSaved(AppendResult.NotWritable("no journal"))
         val g = git()
         if (g != null) runCatching { writeLock.withLock { g.pull() } }
+        val x = s3(s)
+        if (x != null) runCatching { s3SyncOnce(x) }
         val appender = JournalAppender(engine(), { mainJournal(s)!! }, backupDir)
         var result = writeLock.withLock { appender.append(draft, target) }
         if (result is AppendResult.ChangedMeanwhile) result = writeLock.withLock { appender.append(draft, target) }
         if (result !is AppendResult.Saved) return@withContext AddOutcome.NotSaved(result)
-        val (pushed, pushProblem) = commitAndPush(g, target, "Add ${draft.date} ${draft.payee.ifBlank { draft.narration.ifBlank { "entry" } }}".trim())
+        val message = "Add ${draft.date} ${draft.payee.ifBlank { draft.narration.ifBlank { "entry" } }}".trim()
+        val (pushed, pushProblem) = if (x != null) s3Push(x, message) else commitAndPush(g, target, message)
         _saved.tryEmit(draft.date)
         scope.launch { refresh(pull = false) }
         AddOutcome.Saved(result.text, target.name, pushed, pushProblem)
+    }
+
+    /** S3: upload the saved entry as a new version, merging first if another phone wrote one. */
+    private suspend fun s3Push(x: S3Sync, message: String): Pair<Boolean, String?> {
+        val ok = s3SyncOnce(x, message)
+        return ok to (if (ok) null else _sync.value.problem)
     }
 
     /** git: commit [target] and push, pulling with the union merge and checking again if the remote moved on. */
@@ -337,11 +490,14 @@ class LedgerApp(
         val target = appendJournal(s) ?: return@withContext AddOutcome.NotSaved(AppendResult.NotWritable("no journal"))
         val g = git()
         if (g != null) runCatching { writeLock.withLock { g.pull() } }
+        val x = s3(s)
+        if (x != null) runCatching { s3SyncOnce(x) }
         val appender = JournalAppender(engine(), { mainJournal(s)!! }, backupDir)
         var result = writeLock.withLock { appender.declare(names, target) }
         if (result is AppendResult.ChangedMeanwhile) result = writeLock.withLock { appender.declare(names, target) }
         if (result !is AppendResult.Saved) return@withContext AddOutcome.NotSaved(result)
-        val (pushed, pushProblem) = commitAndPush(g, target, "Declare ${names.size} account" + (if (names.size == 1) "" else "s"))
+        val message = "Declare ${names.size} account" + (if (names.size == 1) "" else "s")
+        val (pushed, pushProblem) = if (x != null) s3Push(x, message) else commitAndPush(g, target, message)
         refresh(pull = false)
         AddOutcome.Saved(result.text, target.name, pushed, pushProblem)
     }
@@ -361,6 +517,9 @@ class LedgerApp(
     fun forgetJournal() {
         if (gitDir.exists()) gitDir.deleteRecursively()
         store.setToken(null)
+        s3StateDir.deleteRecursively()
+        store.setS3Secret(null)
+        updateSettings { it.copy(s3 = null) }
         updateSettings { it.copy(source = null, appendFile = null) }
         engineFor = null
         _health.value = Load.Idle

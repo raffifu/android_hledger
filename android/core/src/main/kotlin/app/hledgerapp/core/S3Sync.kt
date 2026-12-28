@@ -192,6 +192,12 @@ class S3Sync(
         return (base.keys + local.keys).filter { base[it]?.sha256 != local[it]?.sha256 }.sorted()
     }
 
+    /** Entries on the phone that the last synced version doesn't have yet. */
+    fun waitingEntries(): Int {
+        val base = state()?.base ?: return 0
+        return runCatching { diff(localFiles(), contents(base)).onlyLocal }.getOrDefault(localChanges().size)
+    }
+
     /** Writes [files] into [root] (backing up what it replaces) and removes journal files that aren't in it. */
     private fun writeLocal(files: Map<String, ByteArray>) {
         val now = localFiles()
@@ -434,11 +440,27 @@ class S3Sync(
                     t contentEquals b -> o
                     o == null -> t
                     t == null -> o
-                    else -> UnionMerge.merge(b ?: ByteArray(0), o, t)
+                    else -> appendMerge(b ?: ByteArray(0), o, t) ?: UnionMerge.merge(b ?: ByteArray(0), o, t)
                 }
                 if (r != null) out[p] = r
             }
             return out
+        }
+
+        /**
+         * The usual case: both phones only added entries at the end. Keeps each side's new text whole, ours first.
+         * A line-by-line union would match the lines two new entries share (a blank line, "  Assets:Cash") and
+         * interleave the rest, which rledger then refuses.
+         */
+        fun appendMerge(base: ByteArray, ours: ByteArray, theirs: ByteArray): ByteArray? {
+            val b = base.toString(Charsets.UTF_8); val o = ours.toString(Charsets.UTF_8); val t = theirs.toString(Charsets.UTF_8)
+            if (!o.startsWith(b) || !t.startsWith(b)) return null
+            var mine = o.substring(b.length); var other = t.substring(b.length)
+            if (b.isNotEmpty() && !b.endsWith("\n")) return null
+            if (!mine.endsWith("\n")) mine += "\n"
+            if (!other.startsWith("\n")) other = "\n" + other
+            if (!other.endsWith("\n")) other += "\n"
+            return (b + mine + other).toByteArray(Charsets.UTF_8)
         }
 
         private val entryStart = Regex("""^\d{4}-\d{2}-\d{2}\s+(\*|!|txn)(\s.*)?$""")

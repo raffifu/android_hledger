@@ -24,17 +24,23 @@ class AndroidPlatform(private val context: Context) : Platform {
     override val filesDir: File get() = context.filesDir
     override val zone: ZoneId get() = ZoneId.systemDefault()
     override fun hasAllFilesAccess(): Boolean = Environment.isExternalStorageManager()
+    override val deviceName: String get() = android.os.Build.MODEL?.takeIf { it.isNotBlank() } ?: "Phone"
 }
 
-/** Settings as JSON in shared preferences; the git token encrypted with a key that never leaves the Keystore. */
+/** Settings as JSON in shared preferences; the git token and the S3 secret encrypted with a key that never leaves the Keystore. */
 class AndroidSettingsStore(context: Context) : SettingsStore {
     private val prefs = context.getSharedPreferences("ledger", Context.MODE_PRIVATE)
 
     override fun load(): AppSettings = AppSettings.fromJson(prefs.getString("settings", null))
     override fun save(settings: AppSettings) { prefs.edit().putString("settings", settings.toJson()).apply() }
 
-    override fun token(): String? {
-        val blob = prefs.getString("token", null) ?: return null
+    override fun token(): String? = decrypt("token")
+    override fun setToken(token: String?) = encrypt("token", token)
+    override fun s3Secret(): String? = decrypt("s3secret")
+    override fun setS3Secret(secret: String?) = encrypt("s3secret", secret)
+
+    private fun decrypt(name: String): String? {
+        val blob = prefs.getString(name, null) ?: return null
         return runCatching {
             val raw = Base64.decode(blob, Base64.NO_WRAP)
             val iv = raw.copyOfRange(0, 12)
@@ -44,12 +50,12 @@ class AndroidSettingsStore(context: Context) : SettingsStore {
         }.getOrNull()
     }
 
-    override fun setToken(token: String?) {
-        if (token.isNullOrEmpty()) { prefs.edit().remove("token").apply(); return }
+    private fun encrypt(name: String, value: String?) {
+        if (value.isNullOrEmpty()) { prefs.edit().remove(name).apply(); return }
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, key())
-        val out = c.iv + c.doFinal(token.toByteArray(Charsets.UTF_8))
-        prefs.edit().putString("token", Base64.encodeToString(out, Base64.NO_WRAP)).apply()
+        val out = c.iv + c.doFinal(value.toByteArray(Charsets.UTF_8))
+        prefs.edit().putString(name, Base64.encodeToString(out, Base64.NO_WRAP)).apply()
     }
 
     private fun key(): SecretKey {

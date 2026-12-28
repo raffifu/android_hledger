@@ -83,7 +83,7 @@ class S3SyncTest {
         val r = b.sync(okCheck)
         assertTrue(r is S3SyncResult.Merged); assertEquals(3, r.version)
         val text = File(rb, "main.beancount").readText()
-        assertTrue(text.contains("Indomaret") && text.contains("Grab"))
+        assertEquals(start + entry(28, "Grab") + entry(27, "Indomaret"), text)
         assertEquals(S3SyncResult.Pulled(3, listOf("main.beancount")), a.sync(okCheck))
         assertEquals(text, File(ra, "main.beancount").readText())
         assertEquals(2, b.manifest(3)!!.parent)
@@ -239,11 +239,18 @@ class S3SyncTest {
         assertFalse(File(rb, ".hidden.beancount").exists())
     }
 
+    @Test fun appendMergeKeepsEachSidesEntriesWholeAndFallsBackOtherwise() {
+        val base = start.toByteArray()
+        val r = S3Sync.appendMerge(base, (start + entry(1, "A")).toByteArray(), (start + entry(2, "B")).toByteArray())!!
+        assertEquals(start + entry(1, "A") + entry(2, "B"), String(r))
+        assertEquals(null, S3Sync.appendMerge(base, ("; edited\n" + start).toByteArray(), (start + entry(2, "B")).toByteArray()))
+    }
+
     @Test fun mergeOfFileSets() {
         fun m(vararg p: Pair<String, String>) = p.associate { it.first to it.second.toByteArray() }
         val r = S3Sync.merge(m("a" to "1\n", "b" to "x\n", "c" to "c\n"), m("a" to "1\n2\n", "b" to "x\n", "d" to "d\n"), m("a" to "1\n3\n", "c" to "c\n"))
         assertEquals(setOf("a", "d"), r.keys)
-        assertEquals("1\n2\n3\n", String(r.getValue("a")))
+        assertEquals("1\n2\n\n3\n", String(r.getValue("a")))
     }
 
     @Test fun blobsAreGzippedAndNamedByHash() {
