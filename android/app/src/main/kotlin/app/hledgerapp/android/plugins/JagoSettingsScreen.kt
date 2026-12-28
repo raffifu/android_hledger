@@ -236,7 +236,7 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
                         if (title != group) { group = title; Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) }
                         HorizontalDivider(color = c.s2)
                         Row(
-                            Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { picking = Pair<String, (String) -> Unit>(account) { a -> set(a); rev++ } }
+                            Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { picking = Pair<String, (String) -> Unit>(account) { a -> set(a); rev++; scope.launch { runCatching { host.refresh() } } } }
                                 .padding(horizontal = 16.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -282,7 +282,8 @@ fun JagoSettingsScreen(app: LedgerApp, host: PluginHost, onBack: () -> Unit) {
         PocketNameDialog(number, cfg.pocketAliases[number] ?: cfg.seenPocketNames[number] ?: "", onSave = { name ->
             plugin.update(storage) { it.copy(pocketAliases = if (name.isBlank()) it.pocketAliases - number else it.pocketAliases + (number to name.trim())) }
             naming = null; rev++
-            // Entries still in the inbox pick up the new name on the next check.
+            // Entries still in the inbox take the new name now, then the check brings anything new.
+            scope.launch { runCatching { host.refresh() } }
             work { host.syncAll() }
         }, onDismiss = { naming = null })
     }

@@ -116,10 +116,30 @@ class PluginHost(
             val state = if (old?.state == ItemState.LooksAdded && !old.addAnyway) ItemState.LooksAdded else ItemState.Waiting
             store.upsert(InboxItem(prop, state, if (state == ItemState.LooksAdded) old?.message else null, old?.addAnyway ?: false, old?.addedAt ?: now))
         }
+        // Items the plugin didn't send again this time still follow today's settings.
+        refreshLocked(p)
         reconcileLocked(p, written)
         checkDoublesLocked(p)
         autoSaveLocked(p)
         publish()
+    }
+
+    /** After a plugin's settings changed (an account map, a pocket name): build every waiting item again from them. */
+    suspend fun refresh() = lock.withLock {
+        for (p in enabled()) refreshLocked(p)
+        publish()
+    }
+
+    /** The proposal as the plugin would build it now; the stored one when the plugin can't. */
+    private suspend fun fresh(p: Plugin, ctx: PluginContext, prop: Proposal): Proposal =
+        runCatching { p.refresh(ctx, prop) }.getOrNull()?.takeIf { it.pluginId == prop.pluginId && it.id == prop.id } ?: prop
+
+    private suspend fun refreshLocked(p: Plugin) {
+        val ctx = context(p)
+        val changed = store.all().filter { it.proposal.pluginId == p.id }
+            .mapNotNull { item -> fresh(p, ctx, item.proposal).takeIf { it != item.proposal }?.let { item.copy(proposal = it) } }
+            .associateBy { it.proposal.key }
+        if (changed.isNotEmpty()) store.update { list -> list.map { changed[it.proposal.key] ?: it } }
     }
 
     /** After an entry was saved by hand (for example a proposal opened in the Add screen): clear what is now in the journal. */
@@ -167,7 +187,12 @@ class PluginHost(
             publish()
             return@withLock PickOutcome.Gone
         }
-        val out = saveLocked(p, item.copy(addAnyway = true), choice)
+        // Saved as today's settings map it, not as they were when it came in. A button from an older notification
+        // keeps its category but takes that category's account as it is now.
+        val now = fresh(p, context(p), item.proposal)
+        if (now != item.proposal) store.upsert(item.copy(proposal = now))
+        val picked = choice?.let { c -> c.key?.let { k -> now.choices.firstOrNull { it.key == k } } ?: c }
+        val out = saveLocked(p, item.copy(proposal = now, addAnyway = true), picked)
         publish()
         out
     }

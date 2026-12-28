@@ -5,6 +5,7 @@ import app.hledgerapp.plugin.Flow
 import app.hledgerapp.plugin.Proposal
 import app.hledgerapp.plugin.Tag
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.time.OffsetDateTime
 import java.time.ZoneId
 
@@ -43,11 +44,20 @@ data class JagoConfig(
     val knownFixed: List<String> = emptyList(),
     val pushEndpoint: String? = null,
     val pending: List<PendingWritten> = emptyList(),
+    /** Inbox items carry the Worker's transaction since this was set, so they follow later changes to the maps. */
+    val inboxSources: Boolean = false,
 )
 
 /** Turns the Worker's transactions into proposals in the journal's own accounts. Pure, so it's tested on the JVM. */
 object JagoMapper {
     val ZONE: ZoneId = ZoneId.of("Asia/Jakarta")
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    /** The transaction as it rides in [Proposal.source], so the proposal can be built again with newer settings. */
+    fun encodeSource(t: JagoTxn): String = json.encodeToString(JagoTxn.serializer(), t)
+
+    fun decodeSource(s: String?): JagoTxn? = s?.let { runCatching { json.decodeFromString(JagoTxn.serializer(), it) }.getOrNull() }
 
     fun slug(s: String): String = s.lowercase().map { if (it.isLetterOrDigit()) it else '-' }.joinToString("").trim('-').replace(Regex("-+"), "-").ifEmpty { "main" }
 
@@ -144,6 +154,7 @@ object JagoMapper {
             askNote = noMerchant,
             auto = auto,
             revision = t.version,
+            source = encodeSource(t),
         )
     }
 }

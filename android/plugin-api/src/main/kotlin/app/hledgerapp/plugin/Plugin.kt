@@ -23,6 +23,13 @@ interface Plugin {
      * May be called again for the same proposal (after a failed network call); it must be harmless to repeat.
      */
     suspend fun onResolved(ctx: PluginContext, proposal: Proposal, choice: Choice?, resolution: Resolution)
+
+    /**
+     * Builds a proposal that still waits in the inbox again from the plugin's settings as they are now, so a change to
+     * an account map reaches items that came in before it. Called on every sync, after a settings change and right
+     * before a pick is saved. Works offline. The default keeps the proposal as it is.
+     */
+    suspend fun refresh(ctx: PluginContext, proposal: Proposal): Proposal = proposal
 }
 
 enum class Resolution { Written, AlreadyInJournal }

@@ -46,6 +46,11 @@ data class Proposal(
     val auto: Boolean = false,
     /** The plugin's own revision of the item, handed back in [Plugin.onResolved]. */
     val revision: Int = 0,
+    /**
+     * The plugin's own copy of what it built this proposal from, kept with the inbox item so [Plugin.refresh] can
+     * build it again from the settings as they are now. Never written to the journal.
+     */
+    val source: String? = null,
 ) {
     val key: String get() = "$pluginId:$id"
 

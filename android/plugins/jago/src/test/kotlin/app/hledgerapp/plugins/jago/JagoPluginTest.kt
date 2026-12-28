@@ -94,6 +94,45 @@ class JagoPluginTest {
         assertEquals(listOf("SDC"), cfg.knownPockets)
     }
 
+    @Test fun waitingItemsFollowTheNewestPocketMap() = runBlocking {
+        val api = FakeApi()
+        val plugin = JagoPlugin({ _, _ -> api }, now = { 1_000L })
+        val s = MemoryPluginStorage()
+        signIn(plugin, s)
+        // A bare-number QRIS spend comes in while its pocket maps to one account. Made-up number.
+        plugin.update(s) { it.copy(pocketAliases = mapOf("100000001234" to "Daily"), pockets = mapOf("Daily" to "assets:jago:old")) }
+        api.items = listOf(txn("t1", "pocket" to null, "source" to "100000001234"))
+        val waiting = plugin.sync(ctx(s)).proposals.single()
+        assertEquals("assets:jago:old", waiting.account)
+        // The account map changes before it's saved: the item takes the newest account, with no network call.
+        val queueReads = api.sinces.size
+        plugin.update(s) { it.copy(pockets = mapOf("Daily" to "assets:bank:jago:daily")) }
+        assertEquals("assets:bank:jago:daily", plugin.refresh(ctx(s), waiting).account)
+        // and so does a new name for the pocket number
+        plugin.update(s) { it.copy(pocketAliases = mapOf("100000001234" to "Bills"), pockets = it.pockets + ("Bills" to "assets:bank:jago:bills")) }
+        val again = plugin.refresh(ctx(s), waiting)
+        assertEquals("assets:bank:jago:bills", again.account)
+        assertEquals(waiting.copy(account = again.account), again)
+        assertEquals(queueReads, api.sinces.size)
+        // the number still never goes into the journal entry
+        assertEquals(listOf("jago" to "t1", "method" to "qris"), again.meta())
+        // an item kept from before this update carries no transaction: it stays as it is
+        assertEquals(waiting.copy(source = null), plugin.refresh(ctx(s), waiting.copy(source = null)))
+    }
+
+    @Test fun oneFullReadAfterTheUpdateFillsOlderInboxItems() = runBlocking {
+        val api = FakeApi()
+        val plugin = JagoPlugin({ _, _ -> api }, now = { 2_000L })
+        val s = MemoryPluginStorage()
+        signIn(plugin, s)
+        // A phone that synced before this update: it has a since and a fresh full read, but no sources yet.
+        plugin.update(s) { it.copy(since = "2026-12-20T00:00:00Z", lastFullSync = 1_000L, inboxSources = false) }
+        plugin.sync(ctx(s))
+        plugin.sync(ctx(s))
+        assertEquals(listOf(null, "2026-12-21T01:00:00Z"), api.sinces)
+        assertTrue(plugin.config(s).inboxSources)
+    }
+
     @Test fun queueJsonCarriesTheSourceAccount() {
         val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
         val t = json.decodeFromString(JagoTxn.serializer(),
